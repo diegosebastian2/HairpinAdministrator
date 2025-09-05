@@ -1,103 +1,154 @@
-import Image from "next/image";
+"use client";
+
+import Link from 'next/link';
+import HairpinLogo from '@/components/HairpinLogo';
+import { useStats } from '@/hooks/useApi';
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const { data: stats, loading, error } = useStats();
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  return (
+    <div className="min-h-screen bg-white">
+      {/* Header */}
+      <header className="bg-white shadow-sm border-b border-gray-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-center py-6">
+            <div className="flex items-center space-x-4">
+              <HairpinLogo width={60} height={60} />
+              <div>
+                <h1 className="text-2xl font-bold text-dark-500">Hairpin Racing</h1>
+                <p className="text-gray-600">Administration Panel</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="text-center mb-12">
+          <h2 className="text-4xl font-bold text-dark-500 mb-4">
+            Welcome to the Administration Panel
+          </h2>
+          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+            Manage all aspects of your sim racing competition from one place. 
+            Administer drivers, organize tournaments and schedule races.
+          </p>
+        </div>
+
+        {/* Cards Grid */}
+        <div className="grid md:grid-cols-3 gap-8">
+          {/* Drivers Card */}
+          <Link href="/pilotos" className="group">
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-8 hover:shadow-xl transition-all duration-300 hover:scale-105">
+              <div className="flex items-center justify-center w-16 h-16 bg-primary-100 rounded-lg mb-6 mx-auto">
+                <svg className="w-8 h-8 text-primary-500" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/>
+                  <path d="M12 6c-1.93 0-3.5 1.57-3.5 3.5S10.07 13 12 13s3.5-1.57 3.5-3.5S13.93 6 12 6zm0 5c-.83 0-1.5-.67-1.5-1.5S11.17 8 12 8s1.5.67 1.5 1.5S12.83 11 12 11z"/>
+                  <path d="M12 14c-2.67 0-8 1.34-8 4v1h16v-1c0-2.66-5.33-4-8-4zm-6 3c.22-.72 3.31-2 6-2 2.7 0 5.8 1.29 6 2H6z"/>
+                  <circle cx="12" cy="7" r="2"/>
+                  <path d="M6 18.5c0-.83.67-1.5 1.5-1.5h9c.83 0 1.5.67 1.5 1.5v.5H6v-.5z"/>
+                </svg>
+              </div>
+              <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Drivers</h3>
+              <p className="text-gray-600 text-center mb-6">
+                Manage driver information, their statistics and performance in competitions.
+              </p>
+              <div className="flex justify-center">
+                <span className="inline-flex items-center px-4 py-2 bg-primary-500 text-white rounded-lg font-medium group-hover:bg-primary-600 transition-colors">
+                  Manage Drivers
+                  <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </Link>
+
+          {/* Torneos Card */}
+          <Link href="/torneos" className="group">
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-8 hover:shadow-xl transition-all duration-300 hover:scale-105">
+              <div className="flex items-center justify-center w-16 h-16 bg-accent-100 rounded-lg mb-6 mx-auto">
+                <svg className="w-8 h-8 text-accent-500" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                  <path d="M12 4.5L9.5 9.5 4 10.25l4 3.9-.94 5.48L12 16.77l4.94 2.86L16 14.15l4-3.9-5.5-.75L12 4.5z" fill="none" stroke="currentColor" strokeWidth="1"/>
+                </svg>
+              </div>
+              <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Tournaments</h3>
+              <p className="text-gray-600 text-center mb-6">
+                Create and organize tournaments, manage registrations, and track championship standings.
+              </p>
+              <div className="flex justify-center">
+                <span className="inline-flex items-center px-4 py-2 bg-accent-500 text-white rounded-lg font-medium group-hover:bg-accent-600 transition-colors">
+                  Manage Tournaments
+                  <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </Link>
+
+          {/* Carreras Card */}
+          <Link href="/carreras" className="group">
+            <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-8 hover:shadow-xl transition-all duration-300 hover:scale-105">
+              <div className="flex items-center justify-center w-16 h-16 bg-brown-100 rounded-lg mb-6 mx-auto">
+                <svg className="w-8 h-8 text-brown-500" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M3 6l3-3v2h12V3l3 3-3 3V7H6v2L3 6z"/>
+                  <path d="M19 10v8c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2v-8c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2zm-2 2H7v6h10v-6z"/>
+                  <rect x="8" y="13" width="2" height="2"/>
+                  <rect x="11" y="13" width="2" height="2"/>
+                  <rect x="14" y="13" width="2" height="2"/>
+                  <rect x="8" y="16" width="2" height="1"/>
+                  <rect x="11" y="16" width="2" height="1"/>
+                  <rect x="14" y="16" width="2" height="1"/>
+                </svg>
+              </div>
+              <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Races</h3>
+              <p className="text-gray-600 text-center mb-6">
+                Schedule individual races, configure circuits and monitor results in real time.
+              </p>
+              <div className="flex justify-center">
+                <span className="inline-flex items-center px-4 py-2 bg-brown-500 text-white rounded-lg font-medium group-hover:bg-brown-600 transition-colors">
+                  Schedule Races
+                  <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {/* Statistics Section */}
+        <div className="mt-16 bg-gray-50 rounded-2xl p-8">
+          <h3 className="text-2xl font-bold text-dark-500 text-center mb-8">Quick Statistics</h3>
+          {loading ? (
+            <div className="text-center text-gray-500">Loading statistics...</div>
+          ) : error ? (
+            <div className="text-center text-red-500">Error loading statistics: {error}</div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+              <div className="text-center">
+                <div className="text-3xl font-bold text-primary-500 mb-2">{stats?.total_drivers || 0}</div>
+                <div className="text-gray-600">Active Drivers</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-accent-500 mb-2">{stats?.active_tournaments || 0}</div>
+                <div className="text-gray-600">Active Tournaments</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-brown-500 mb-2">{stats?.recent_races || 0}</div>
+                <div className="text-gray-600">Races this Month</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-dark-500 mb-2">{stats?.total_races || 0}</div>
+                <div className="text-gray-600">Total Races</div>
+              </div>
+            </div>
+          )}
         </div>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
   );
 }
