@@ -19,6 +19,10 @@ export interface Driver {
   created_at: string;
   updated_at: string;
   active: boolean;
+  // Nuevos campos de Discord
+  discord_user_id?: string;
+  discord_username?: string;
+  discord_display_name?: string;
 }
 
 export interface Tournament {

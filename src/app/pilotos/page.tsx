@@ -4,6 +4,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import HairpinLogo from '@/components/HairpinLogo';
 import { useApi } from '@/hooks/useApi';
+import { useAuth } from '@/contexts/AuthContext';
+import ProtectedRoute from '@/components/ProtectedRoute';
 
 interface Driver {
   id: number;
@@ -13,6 +15,9 @@ interface Driver {
   created_at: string;
   updated_at: string;
   active: boolean;
+  discord_user_id?: string;
+  discord_username?: string;
+  discord_display_name?: string;
 }
 
 interface DriverFormData {
@@ -20,17 +25,25 @@ interface DriverFormData {
   name_psn: string;
   name_gt7: string;
   active: boolean;
+  // Nuevos campos de Discord
+  discord_user_id: string;
+  discord_username: string;
+  discord_display_name: string;
 }
 
 export default function DriversPage() {
   const { data: drivers, loading, error, refetch } = useApi<Driver[]>('/drivers');
+  const { userRole, isAdmin, canEdit, logout } = useAuth();
   const [showModal, setShowModal] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [formData, setFormData] = useState<DriverFormData>({
     name_discord: '',
     name_psn: '',
     name_gt7: '',
-    active: true
+    active: true,
+    discord_user_id: '',
+    discord_username: '',
+    discord_display_name: ''
   });
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
@@ -42,7 +55,10 @@ export default function DriversPage() {
       name_discord: '',
       name_psn: '',
       name_gt7: '',
-      active: true
+      active: true,
+      discord_user_id: '',
+      discord_username: '',
+      discord_display_name: ''
     });
     setEditingDriver(null);
   };
@@ -57,7 +73,10 @@ export default function DriversPage() {
       name_discord: driver.name_discord,
       name_psn: driver.name_psn,
       name_gt7: driver.name_gt7,
-      active: driver.active
+      active: driver.active,
+      discord_user_id: driver.discord_user_id || '',
+      discord_username: driver.discord_username || '',
+      discord_display_name: driver.discord_display_name || ''
     });
     setEditingDriver(driver);
     setShowModal(true);
@@ -197,41 +216,45 @@ export default function DriversPage() {
   }) || [];
 
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="bg-white shadow-sm border-b border-gray-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-6">
-            <div className="flex items-center space-x-4">
-              <HairpinLogo width={50} height={50} />
-              <div>
-                <h1 className="text-xl font-bold text-dark-500">Hairpin Racing</h1>
-                <p className="text-gray-500 text-sm">Driver Management</p>
+    <ProtectedRoute>
+      <div className="min-h-screen bg-white">
+        {/* Header */}
+        <header className="bg-white shadow-sm border-b border-gray-100">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex justify-between items-center py-6">
+              <div className="flex items-center space-x-4">
+                <HairpinLogo width={50} height={50} />
+                <div>
+                  <h1 className="text-xl font-bold text-dark-500">Hairpin Racing</h1>
+                  <p className="text-gray-500 text-sm">Driver Management</p>
+                </div>
+              </div>
+              <div className="flex items-center space-x-4">
+                <div className="text-right mr-4">
+                  <p className="text-xs text-gray-600">Logged as</p>
+                  <p className="text-sm font-medium text-dark-500 capitalize">
+                    {userRole} {isAdmin() && '👑'}
+                  </p>
+                </div>
+                <Link 
+                  href="/" 
+                  className="inline-flex items-center px-4 py-2 bg-gray-100 text-dark-500 rounded-lg hover:bg-gray-200 transition-colors"
+                >
+                  <svg className="mr-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                  </svg>
+                  Back to Dashboard
+                </Link>
+                <button
+                  onClick={logout}
+                  className="bg-red-100 hover:bg-red-200 text-red-700 px-4 py-2 rounded-lg transition-colors text-sm"
+                >
+                  Logout
+                </button>
               </div>
             </div>
-            <div className="flex items-center space-x-4">
-              <button
-                onClick={openCreateModal}
-                className="inline-flex items-center px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors"
-              >
-                <svg className="mr-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                Add New Driver
-              </button>
-              <Link 
-                href="/" 
-                className="inline-flex items-center px-4 py-2 bg-gray-100 text-dark-500 rounded-lg hover:bg-gray-200 transition-colors"
-              >
-                <svg className="mr-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-                Back to Dashboard
-              </Link>
-            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8">
@@ -253,15 +276,19 @@ export default function DriversPage() {
         <div className="bg-white rounded-lg shadow-sm border border-gray-100 p-6 mb-8">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div className="flex items-center space-x-4">
-              <button 
-                onClick={openCreateModal}
-                className="bg-primary-500 text-white px-6 py-2 rounded-lg hover:bg-primary-600 transition-colors font-medium"
-              >
-                + Add Driver
-              </button>
-              <button className="bg-accent-500 text-white px-6 py-2 rounded-lg hover:bg-accent-600 transition-colors font-medium">
-                Import CSV
-              </button>
+              {canEdit() && (
+                <button 
+                  onClick={openCreateModal}
+                  className="bg-primary-500 text-white px-6 py-2 rounded-lg hover:bg-primary-600 transition-colors font-medium"
+                >
+                  + Add Driver
+                </button>
+              )}
+              {!canEdit() && (
+                <div className="text-gray-600 font-medium">
+                  Driver Management - View Only
+                </div>
+              )}
             </div>
             <div className="flex items-center space-x-4">
               <input
@@ -378,28 +405,36 @@ export default function DriversPage() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                         <div className="flex space-x-2">
-                          <button 
-                            onClick={() => openEditModal(driver)}
-                            className="text-primary-500 hover:text-primary-700 font-medium"
-                          >
-                            Edit
-                          </button>
-                          <button className="text-accent-500 hover:text-accent-700 font-medium">
-                            View
-                          </button>
-                          {driver.active ? (
-                            <button 
-                              onClick={() => handleDelete(driver)}
-                              className="text-red-600 hover:text-red-500 font-medium"
-                            >
-                              Deactivate
-                            </button>
+                          {canEdit() ? (
+                            <>
+                              <button 
+                                onClick={() => openEditModal(driver)}
+                                className="text-primary-500 hover:text-primary-700 font-medium"
+                              >
+                                Edit
+                              </button>
+                              <button className="text-accent-500 hover:text-accent-700 font-medium">
+                                View
+                              </button>
+                              {driver.active ? (
+                                <button 
+                                  onClick={() => handleDelete(driver)}
+                                  className="text-red-600 hover:text-red-500 font-medium"
+                                >
+                                  Deactivate
+                                </button>
+                              ) : (
+                                <button 
+                                  onClick={() => handleActivate(driver)}
+                                  className="text-green-600 hover:text-green-500 font-medium"
+                                >
+                                  Reactivate
+                                </button>
+                              )}
+                            </>
                           ) : (
-                            <button 
-                              onClick={() => handleActivate(driver)}
-                              className="text-green-600 hover:text-green-500 font-medium"
-                            >
-                              Reactivate
+                            <button className="text-accent-500 hover:text-accent-700 font-medium">
+                              View
                             </button>
                           )}
                         </div>
@@ -494,7 +529,7 @@ export default function DriversPage() {
       </main>
 
       {/* Modal */}
-      {showModal && (
+      {showModal && canEdit() && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-8 max-w-md w-full mx-4 shadow-xl">
             <h2 className="text-2xl font-bold text-dark-500 mb-6">
@@ -512,17 +547,67 @@ export default function DriversPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Discord Name
-                </label>
-                <input
-                  type="text"
-                  value={formData.name_discord}
-                  onChange={(e) => setFormData({ ...formData, name_discord: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  required
-                />
+              {/* Campos de Discord */}
+              <div className="space-y-3 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                <h4 className="text-sm font-semibold text-blue-800 mb-2">Discord Information</h4>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Discord User ID *
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.discord_user_id}
+                    onChange={(e) => setFormData({ ...formData, discord_user_id: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                    placeholder="123456789012345678"
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Unique Discord ID (required for API integrations)</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Discord Username *
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.discord_username}
+                    onChange={(e) => setFormData({ ...formData, discord_username: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                    placeholder="diegosebastian"
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Current Discord username (without @)</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Display Name
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.discord_display_name}
+                    onChange={(e) => setFormData({ ...formData, discord_display_name: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                    placeholder="Diego Sebastian"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Display name in Discord servers (optional)</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Discord Name (Legacy)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.name_discord}
+                    onChange={(e) => setFormData({ ...formData, name_discord: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-gray-50"
+                    placeholder="Optional - for compatibility"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Legacy field - will be auto-filled if left empty</p>
+                </div>
               </div>
 
               <div>
@@ -587,5 +672,6 @@ export default function DriversPage() {
         </div>
       )}
     </div>
+    </ProtectedRoute>
   );
 }
