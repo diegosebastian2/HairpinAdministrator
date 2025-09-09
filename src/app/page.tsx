@@ -21,7 +21,7 @@ export default function Home() {
                 <HairpinLogo width={60} height={60} />
                 <div>
                   <h1 className="text-2xl font-bold text-dark-500">Hairpin Racing</h1>
-                  <p className="text-gray-600">Administration Panel</p>
+                  {isAdmin() && <p className="text-gray-600">Administration Panel</p>}
                 </div>
               </div>
               <div className="flex items-center space-x-4">
@@ -46,7 +46,7 @@ export default function Home() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="text-center mb-12">
           <h2 className="text-4xl font-bold text-dark-500 mb-4">
-            Welcome to the Hairpin Racing
+            Welcome to Hairpin Racing
           </h2>
           {/*<p className="text-xl text-gray-600 max-w-3xl mx-auto">
             Manage all aspects of your sim racing competition from one place. 
@@ -70,11 +70,14 @@ export default function Home() {
               </div>
               <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Drivers</h3>
               <p className="text-gray-600 text-center mb-6">
-                Manage driver information, their statistics and performance in competitions.
+                {isAdmin() 
+                  ? "Manage driver information, their statistics and performance in competitions."
+                  : "View driver information, their statistics and performance in competitions."
+                }
               </p>
               <div className="flex justify-center">
                 <span className="inline-flex items-center px-4 py-2 bg-primary-500 text-white rounded-lg font-medium group-hover:bg-primary-600 transition-colors">
-                  Manage Drivers
+                  {isAdmin() ? "Manage Drivers" : "View Drivers"}
                   <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
@@ -94,11 +97,14 @@ export default function Home() {
               </div>
               <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Tournaments</h3>
               <p className="text-gray-600 text-center mb-6">
-                Create and organize tournaments, manage registrations, and track championship standings.
+                {isAdmin() 
+                  ? "Create and organize tournaments, manage registrations, and track championship standings."
+                  : "View tournaments, registrations, and track championship standings."
+                }
               </p>
               <div className="flex justify-center">
                 <span className="inline-flex items-center px-4 py-2 bg-accent-500 text-white rounded-lg font-medium group-hover:bg-accent-600 transition-colors">
-                  Manage Tournaments
+                  {isAdmin() ? "Manage Tournaments" : "View Tournaments"}
                   <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
@@ -124,11 +130,14 @@ export default function Home() {
               </div>
               <h3 className="text-2xl font-bold text-dark-500 mb-4 text-center">Races</h3>
               <p className="text-gray-600 text-center mb-6">
-                Schedule individual races, configure circuits and monitor results in real time.
+                {isAdmin() 
+                  ? "Schedule individual races, configure circuits and monitor results in real time."
+                  : "View individual races, circuit information and results in real time."
+                }
               </p>
               <div className="flex justify-center">
                 <span className="inline-flex items-center px-4 py-2 bg-brown-500 text-white rounded-lg font-medium group-hover:bg-brown-600 transition-colors">
-                  Schedule Races
+                  {isAdmin() ? "Schedule Races" : "View Races"}
                   <svg className="ml-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
@@ -140,7 +149,9 @@ export default function Home() {
 
         {/* Statistics Section */}
         <div className="mt-16 bg-gray-50 rounded-2xl p-8">
-          <h3 className="text-2xl font-bold text-dark-500 text-center mb-8">Quick Statistics</h3>
+          <h3 className="text-2xl font-bold text-dark-500 text-center mb-8">
+            {isAdmin() ? "Quick Statistics" : "Racing Statistics"}
+          </h3>
           {loading ? (
             <div className="text-center text-gray-500">Loading statistics...</div>
           ) : error ? (
@@ -149,11 +160,11 @@ export default function Home() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
               <div className="text-center">
                 <div className="text-3xl font-bold text-primary-500 mb-2">{stats?.total_drivers || 0}</div>
-                <div className="text-gray-600">Active Drivers</div>
+                <div className="text-gray-600">{isAdmin() ? "Active Drivers" : "Registered Drivers"}</div>
               </div>
               <div className="text-center">
                 <div className="text-3xl font-bold text-accent-500 mb-2">{stats?.active_tournaments || 0}</div>
-                <div className="text-gray-600">Active Tournaments</div>
+                <div className="text-gray-600">{isAdmin() ? "Active Tournaments" : "Current Tournaments"}</div>
               </div>
               <div className="text-center">
                 <div className="text-3xl font-bold text-brown-500 mb-2">{stats?.recent_races || 0}</div>

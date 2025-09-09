@@ -34,6 +34,47 @@ export interface Tournament {
   settings?: string;
   status: 'active' | 'finished' | 'cancelled' | 'disabled';
   created_at: string;
+  // Points systems configuration
+  points_systems?: {
+    name: string;
+    description: string;
+    points: number[]; // Array of 16 points for positions 1-16
+  }[];
+  // Drop one rule - excludes lowest score for each driver
+  drop_one_rule?: boolean;
+  // GT7 Lobby Settings
+  lobby_settings?: {
+    // Vehicle Settings
+    car_category?: string;
+    power_limit?: number;
+    weight_limit?: number;
+    pp_limit?: number;
+    tire_compound?: string;
+    fuel_consumption?: string; // 'x1' | 'x2' | 'x3' | 'x4' | 'x5' | 'x6' | 'x7' | 'x8' | 'x9' | 'x10'
+    tire_wear?: string; // 'x1' | 'x2' | 'x3' | 'x4' | 'x5' | 'x6' | 'x7' | 'x8' | 'x9' | 'x10'
+    
+    // Race Settings
+    start_type?: string;
+    grid_order?: string;
+    boost?: string;
+    slipstream?: string;
+    off_track_grip?: string; // 'real' | 'low_grip_reduction' | 'high_grip_reduction'
+    refuel_rate?: string; // '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12' | '13' | '14' | '15' | '16' | '17' | '18' | '19' | '20' (L/s)
+    
+    // Track Settings
+    weather?: string;
+    time_of_day?: string;
+    time_progression?: string;
+    surface_water?: boolean;
+    track_limits?: boolean;
+    
+    // Assists & Penalties
+    driving_aids?: string;
+    abs?: string;
+    tcs?: string;
+    asm?: string;
+    penalties?: string;
+  };
 }
 
 export interface Race {
@@ -50,6 +91,15 @@ export interface Race {
   settings?: string;
   status?: string;
   created_at: string;
+  // Points configuration
+  points_system?: string; // Name of the points system (from tournament) or 'custom'
+  custom_points?: number[];
+  fast_lap_point?: boolean;
+  pole_position_point?: boolean;
+  // Race format configuration
+  race_format?: 'laps' | 'duration';
+  laps?: number;
+  duration_minutes?: number;
   // Campos adicionales del JOIN
   tournament_name?: string;
   fast_lap_driver_name?: string;
@@ -151,6 +201,11 @@ export const createTournament = async (tournamentData: {
   date_finish: string;
   rules?: string;
   settings?: string;
+  points_systems?: {
+    name: string;
+    description: string;
+    points: number[];
+  }[];
 }) => {
   const apiBase = getApiBase();
   const response = await fetch(`${apiBase}/tournaments`, {
@@ -175,6 +230,11 @@ export const updateTournament = async (id: number, tournamentData: {
   rules?: string;
   settings?: string;
   status?: string;
+  points_systems?: {
+    name: string;
+    description: string;
+    points: number[];
+  }[];
 }) => {
   const apiBase = getApiBase();
   const response = await fetch(`${apiBase}/tournaments/${id}`, {
@@ -214,6 +274,15 @@ export const createRace = async (raceData: {
   rules?: string;
   settings?: string;
   status?: string;
+  // Points configuration
+  points_system?: string; // Name of the points system (from tournament) or 'custom'
+  custom_points?: number[];
+  fast_lap_point?: boolean;
+  pole_position_point?: boolean;
+  // Race format configuration
+  race_format?: 'laps' | 'duration';
+  laps?: number;
+  duration_minutes?: number;
 }) => {
   const apiBase = getApiBase();
   const response = await fetch(`${apiBase}/races`, {
@@ -243,6 +312,15 @@ export const updateRace = async (id: number, raceData: {
   rules?: string;
   settings?: string;
   status?: string;
+  // Points configuration
+  points_system?: string; // Name of the points system (from tournament) or 'custom'
+  custom_points?: number[];
+  fast_lap_point?: boolean;
+  pole_position_point?: boolean;
+  // Race format configuration
+  race_format?: 'laps' | 'duration';
+  laps?: number;
+  duration_minutes?: number;
 }) => {
   const apiBase = getApiBase();
   const response = await fetch(`${apiBase}/races/${id}`, {
@@ -291,11 +369,14 @@ export const createDriverTournament = async (driverTournamentData: {
     body: JSON.stringify(driverTournamentData),
   });
 
+  const result = await response.json();
+
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    // Throw error with specific message from backend
+    throw new Error(result.error || `HTTP error! status: ${response.status}`);
   }
 
-  return response.json();
+  return result;
 };
 
 export const deleteDriverTournament = async (id: number) => {
@@ -365,4 +446,16 @@ export const getRaceResults = async (raceId: number) => {
   
   // Return the full result object to maintain consistency with other API calls
   return result;
+};
+
+// Get tournament standings with drop one rule applied
+export const getTournamentStandings = async (tournamentId: number) => {
+  const apiBase = getApiBase();
+  const response = await fetch(`${apiBase}/tournaments/${tournamentId}/standings`);
+
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+
+  return response.json();
 };

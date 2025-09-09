@@ -101,12 +101,19 @@ export default function DriversPage() {
       
       const method = editingDriver ? 'PUT' : 'POST';
       
+      // Prepare form data with legacy field auto-filled
+      const submitData = {
+        ...formData,
+        // Si name_discord está vacío, usar discord_username como fallback
+        name_discord: formData.name_discord || formData.discord_username
+      };
+      
       const response = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(submitData),
       });
 
       const result = await response.json();
@@ -205,6 +212,8 @@ export default function DriversPage() {
   const filteredDrivers = drivers?.filter(driver => {
     const matchesSearch = searchTerm === '' || 
       driver.name_discord.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      driver.discord_username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      driver.discord_display_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       driver.name_psn.toLowerCase().includes(searchTerm.toLowerCase()) ||
       driver.name_gt7.toLowerCase().includes(searchTerm.toLowerCase());
     
@@ -226,7 +235,9 @@ export default function DriversPage() {
                 <HairpinLogo width={50} height={50} />
                 <div>
                   <h1 className="text-xl font-bold text-dark-500">Hairpin Racing</h1>
-                  <p className="text-gray-500 text-sm">Driver Management</p>
+                  <p className="text-gray-500 text-sm">
+                    {isAdmin() ? "Driver Management" : "Driver Information"}
+                  </p>
                 </div>
               </div>
               <div className="flex items-center space-x-4">
@@ -258,7 +269,12 @@ export default function DriversPage() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8">
-          <p className="text-gray-600">Manage driver information, statistics and performance in competitions.</p>
+          <p className="text-gray-600">
+            {isAdmin() 
+              ? "Manage driver information, statistics and performance in competitions."
+              : "View driver information, statistics and performance in competitions."
+            }
+          </p>
         </div>
 
         {/* Message Alert */}
@@ -286,7 +302,7 @@ export default function DriversPage() {
               )}
               {!canEdit() && (
                 <div className="text-gray-600 font-medium">
-                  Driver Management - View Only
+                  Driver Information - View Only
                 </div>
               )}
             </div>
@@ -386,7 +402,14 @@ export default function DriversPage() {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-dark-500">{driver.name_discord}</div>
+                        <div className="space-y-1">
+                          <div className="text-sm font-medium text-dark-500">
+                            {driver.discord_display_name || driver.discord_username || driver.name_discord}
+                          </div>
+                          {driver.discord_username && driver.discord_display_name !== driver.discord_username && (
+                            <div className="text-xs text-gray-500">@{driver.discord_username}</div>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm text-dark-500">{driver.name_psn}</div>
@@ -595,19 +618,6 @@ export default function DriversPage() {
                   <p className="text-xs text-gray-500 mt-1">Display name in Discord servers (optional)</p>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Discord Name (Legacy)
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.name_discord}
-                    onChange={(e) => setFormData({ ...formData, name_discord: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-gray-50"
-                    placeholder="Optional - for compatibility"
-                  />
-                  <p className="text-xs text-gray-500 mt-1">Legacy field - will be auto-filled if left empty</p>
-                </div>
               </div>
 
               <div>

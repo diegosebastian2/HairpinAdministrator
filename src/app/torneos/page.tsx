@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import HairpinLogo from '@/components/HairpinLogo';
+import { useAuth } from '@/contexts/AuthContext';
+import ProtectedRoute from '@/components/ProtectedRoute';
 import { 
   useTournaments, 
   createTournament, 
@@ -20,6 +22,8 @@ import {
   Driver,
   DriverTournament
 } from '@/hooks/useApi';
+import { ConfiguradorParejas } from '@/components/TorneoParejas';
+import { useTorneoParejas } from '@/hooks/useTorneoParejas';
 
 // Tournament Standings Modal Component
 interface TournamentStandingsModalProps {
@@ -40,6 +44,10 @@ function TournamentStandingsModal({
   const [raceResults, setRaceResults] = useState<{ [raceId: number]: RaceResult[] }>({});
   const [loading, setLoading] = useState(true);
   const [initialized, setInitialized] = useState(false);
+  const [standingsTab, setStandingsTab] = useState<'individual' | 'pairs'>('individual');
+  
+  // Get pairs configuration for this tournament
+  const { configuracion: parejasConfig } = useTorneoParejas(tournament.id.toString());
 
   // Function to abbreviate track names
   const abbreviateTrack = (trackName: string): string => {
@@ -201,6 +209,89 @@ function TournamentStandingsModal({
     return sortedStandings;
   }, [initialized, loading, tournamentDrivers, drivers, tournamentRaces, raceResults]);
 
+  // Calculate pairs standings with memoization
+  const pairsStandings = useMemo(() => {
+    if (!initialized || loading || !parejasConfig || !parejasConfig.parejas) return [];
+
+    const pairsCalculatedStandings = parejasConfig.parejas.map(pareja => {
+      // Find drivers by name since parejas store driver names as strings
+      const driver1Data = standings.find(s => 
+        s.driver?.discord_display_name === pareja.piloto1 ||
+        s.driver?.discord_username === pareja.piloto1 ||
+        s.driver?.name_discord === pareja.piloto1 ||
+        s.driver?.name_gt7 === pareja.piloto1
+      );
+      const driver2Data = standings.find(s => 
+        s.driver?.discord_display_name === pareja.piloto2 ||
+        s.driver?.discord_username === pareja.piloto2 ||
+        s.driver?.name_discord === pareja.piloto2 ||
+        s.driver?.name_gt7 === pareja.piloto2
+      );
+      
+      if (!driver1Data || !driver2Data) return null;
+
+      const racePoints: { [raceId: number]: number | string } = {};
+      let totalPoints = 0;
+      let golds = 0, silvers = 0, bronzes = 0;
+
+      // Calculate combined points for each race
+      tournamentRaces.forEach(race => {
+        const driver1Points = driver1Data.racePoints[race.id];
+        const driver2Points = driver2Data.racePoints[race.id];
+        
+        // Only sum if both drivers have numeric points
+        if (typeof driver1Points === 'number' && typeof driver2Points === 'number') {
+          const combinedPoints = driver1Points + driver2Points;
+          racePoints[race.id] = combinedPoints;
+          totalPoints += combinedPoints;
+        } else if (driver1Points === '-' && driver2Points === '-') {
+          // Race not run yet
+          racePoints[race.id] = '-';
+        } else if (
+          (driver1Points === 'DNS' || driver1Points === 'ABS') && 
+          (driver2Points === 'DNS' || driver2Points === 'ABS')
+        ) {
+          // Both drivers absent/DNS
+          racePoints[race.id] = 'ABS';
+        } else if (typeof driver1Points === 'number' && (driver2Points === 'DNS' || driver2Points === 'ABS')) {
+          // Only driver1 participated
+          racePoints[race.id] = driver1Points;
+          totalPoints += driver1Points;
+        } else if (typeof driver2Points === 'number' && (driver1Points === 'DNS' || driver1Points === 'ABS')) {
+          // Only driver2 participated
+          racePoints[race.id] = driver2Points;
+          totalPoints += driver2Points;
+        } else {
+          // Mixed states
+          racePoints[race.id] = 'MIXED';
+        }
+      });
+
+      // For pairs, we don't calculate individual medals, but we could calculate team achievements
+      // For now, we'll count how many races both drivers participated in
+      const bothParticipated = tournamentRaces.filter(race => {
+        const driver1Points = driver1Data.racePoints[race.id];
+        const driver2Points = driver2Data.racePoints[race.id];
+        return typeof driver1Points === 'number' && typeof driver2Points === 'number';
+      }).length;
+
+      return {
+        pareja,
+        driver1: driver1Data.driver,
+        driver2: driver2Data.driver,
+        racePoints,
+        totalPoints,
+        bothParticipated,
+        medals: { golds, silvers, bronzes } // Could be enhanced later
+      };
+    }).filter(Boolean) as any[]; // Type assertion to handle the filter
+
+    // Sort by total points (descending)
+    const sortedPairsStandings = pairsCalculatedStandings.sort((a, b) => b.totalPoints - a.totalPoints);
+    
+    return sortedPairsStandings;
+  }, [initialized, loading, parejasConfig, standings, tournamentRaces]);
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
       <div className="bg-white rounded-xl shadow-xl max-w-7xl w-full max-h-[90vh] overflow-hidden flex flex-col">
@@ -222,6 +313,34 @@ function TournamentStandingsModal({
           </button>
         </div>
 
+        {/* Tab Navigation - only show if pairs are configured */}
+        {parejasConfig && parejasConfig.parejas && parejasConfig.parejas.length > 0 && (
+          <div className="border-b border-gray-200">
+            <nav className="flex space-x-8 px-6">
+              <button
+                onClick={() => setStandingsTab('individual')}
+                className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                  standingsTab === 'individual'
+                    ? 'border-accent-500 text-accent-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                }`}
+              >
+                Individual Standings
+              </button>
+              <button
+                onClick={() => setStandingsTab('pairs')}
+                className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                  standingsTab === 'pairs'
+                    ? 'border-accent-500 text-accent-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                }`}
+              >
+                Pairs Standings ({parejasConfig.parejas.length} pairs)
+              </button>
+            </nav>
+          </div>
+        )}
+
         <div className="flex-1 p-4" style={{ overflow: 'hidden' }}>
           {loading || !initialized ? (
             <div className="text-center py-8">
@@ -241,187 +360,344 @@ function TournamentStandingsModal({
             <div 
               className="border border-gray-200 rounded-lg bg-white"
               style={{ 
-                height: 'calc(90vh - 200px)',
+                height: parejasConfig && parejasConfig.parejas && parejasConfig.parejas.length > 0 ? 'calc(90vh - 240px)' : 'calc(90vh - 200px)',
                 overflow: 'auto',
                 scrollbarWidth: 'thin',
                 scrollbarColor: '#cbd5e1 #f1f5f9'
               }}
             >
-              <table className="w-full border-collapse" style={{ minWidth: 'max-content' }}>
-                <thead 
-                  className="bg-white border-b-2 border-gray-200"
-                  style={{ 
-                    position: 'sticky', 
-                    top: 0, 
-                    zIndex: 30,
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                  }}
-                >
-                  <tr>
-                    {/* Fixed columns */}
-                    <th 
-                      className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
-                      style={{ position: 'sticky', left: 0, zIndex: 40, minWidth: '60px' }}
-                    >
-                      Pos
-                    </th>
-                    <th 
-                      className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
-                      style={{ position: 'sticky', left: '60px', zIndex: 40, minWidth: '180px' }}
-                    >
-                      Driver
-                    </th>
-                    
-                    {/* Scrollable race columns */}
-                    {tournamentRaces.map((race, index) => (
-                      <th key={race.id} className="text-center py-2 px-2 font-bold text-gray-700" style={{ minWidth: '90px' }}>
-                        <div className="text-xs">Round {index + 1}</div>
-                        <div className="text-xs font-medium text-gray-800">{abbreviateTrack(race.track)}</div>
-                        <div className="text-xs text-gray-500">{new Date(race.datetime).toLocaleDateString()}</div>
+              {standingsTab === 'individual' ? (
+                /* Individual Standings Table */
+                <table className="w-full border-collapse" style={{ minWidth: 'max-content' }}>
+                  <thead 
+                    className="bg-white border-b-2 border-gray-200"
+                    style={{ 
+                      position: 'sticky', 
+                      top: 0, 
+                      zIndex: 30,
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                    }}
+                  >
+                    <tr>
+                      {/* Fixed columns */}
+                      <th 
+                        className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
+                        style={{ position: 'sticky', left: 0, zIndex: 40, minWidth: '60px' }}
+                      >
+                        Pos
                       </th>
-                    ))}
-                    
-                    {/* Fixed right columns */}
-                    <th 
-                      className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
-                      style={{ position: 'sticky', right: '100px', zIndex: 40, minWidth: '80px' }}
-                    >
-                      Total
-                    </th>
-                    <th 
-                      className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
-                      style={{ position: 'sticky', right: 0, zIndex: 40, minWidth: '100px' }}
-                    >
-                      Medals
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {standings.map((standing, position) => (
-                    <tr 
-                      key={standing.driverTournament.id} 
-                      className={`border-b border-gray-100 hover:bg-gray-50 ${
-                        position % 2 === 0 ? 'bg-white' : 'bg-cyan-100/40'
-                      }`}
-                    >
-                      {/* Fixed position column */}
-                      <td 
-                        className="py-2 px-4 font-bold text-gray-600 border-r border-gray-200"
-                        style={{ 
-                          position: 'sticky', 
-                          left: 0, 
-                          zIndex: 20,
-                          backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
-                        }}
+                      <th 
+                        className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
+                        style={{ position: 'sticky', left: '60px', zIndex: 40, minWidth: '180px' }}
                       >
-                        {position + 1}
-                      </td>
-                      
-                      {/* Fixed driver column */}
-                      <td 
-                        className="py-2 px-4 border-r border-gray-200"
-                        style={{ 
-                          position: 'sticky', 
-                          left: '60px', 
-                          zIndex: 20,
-                          backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
-                        }}
-                      >
-                        <div className="font-medium text-dark-500">{standing.driver?.name_discord}</div>
-                        <div className="text-xs text-gray-500">{standing.driver?.name_gt7}</div>
-                      </td>
+                        Driver
+                      </th>
                       
                       {/* Scrollable race columns */}
-                      {tournamentRaces.map(race => {
-                        const racePoints = standing.racePoints[race.id];
-                        const isNumericPoints = typeof racePoints === 'number' && racePoints > 0;
-                        const isDNS = racePoints === 'DNS';
-                        const isAbsent = racePoints === 'ABS';
-                        const isNotRun = racePoints === '-';
-                        
-                        // Get race result to check position for medals
-                        const results = raceResults[race.id] || [];
-                        const driverResult = results.find(r => r.id_driver === standing.driverTournament.id_driver);
-                        const racePosition = driverResult?.position || 0;
-                        
-                        return (
-                          <td key={race.id} className="text-center py-2 px-2">
-                            <div className="inline-flex items-center justify-center min-w-[60px]">
-                              <span className={`font-medium text-sm ${
-                                isNumericPoints
-                                  ? 'text-green-800' 
-                                  : isDNS
-                                  ? 'text-orange-800'
-                                  : isAbsent
-                                  ? 'text-red-600'
-                                  : isNotRun
-                                  ? 'text-blue-600'
-                                  : 'text-gray-500'
-                              }`}>
-                                {racePoints || 0}
-                              </span>
-                              {isNumericPoints && racePosition >= 1 && racePosition <= 3 && (
-                                <span className="ml-1 text-xs">
-                                  {racePosition === 1 && '🥇'}
-                                  {racePosition === 2 && '🥈'}
-                                  {racePosition === 3 && '🥉'}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                        );
-                      })}
+                      {tournamentRaces.map((race, index) => (
+                        <th key={race.id} className="text-center py-2 px-2 font-bold text-gray-700" style={{ minWidth: '90px' }}>
+                          <div className="text-xs">Round {index + 1}</div>
+                          <div className="text-xs font-medium text-gray-800">{abbreviateTrack(race.track)}</div>
+                          <div className="text-xs text-gray-500">{new Date(race.datetime).toLocaleDateString()}</div>
+                        </th>
+                      ))}
                       
-                      {/* Fixed total column */}
-                      <td 
-                        className="text-center py-2 px-4 border-l border-gray-200"
-                        style={{ 
-                          position: 'sticky', 
-                          right: '100px', 
-                          zIndex: 20,
-                          backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
-                        }}
+                      {/* Fixed right columns */}
+                      <th 
+                        className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
+                        style={{ position: 'sticky', right: '100px', zIndex: 40, minWidth: '80px' }}
                       >
-                        <span className="font-bold text-lg text-dark-500">
-                          {standing.totalPoints}
-                        </span>
-                      </td>
-                      
-                      {/* Fixed medals column */}
-                      <td 
-                        className="text-center py-2 px-4 border-l border-gray-200"
-                        style={{ 
-                          position: 'sticky', 
-                          right: 0, 
-                          zIndex: 20,
-                          backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
-                        }}
+                        Total
+                      </th>
+                      <th 
+                        className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
+                        style={{ position: 'sticky', right: 0, zIndex: 40, minWidth: '100px' }}
                       >
-                        <div className="flex justify-center space-x-1">
-                          {standing.medals.golds > 0 && (
-                            <span className="inline-flex items-center text-xs">
-                              🥇{standing.medals.golds}
-                            </span>
-                          )}
-                          {standing.medals.silvers > 0 && (
-                            <span className="inline-flex items-center text-xs">
-                              🥈{standing.medals.silvers}
-                            </span>
-                          )}
-                          {standing.medals.bronzes > 0 && (
-                            <span className="inline-flex items-center text-xs">
-                              🥉{standing.medals.bronzes}
-                            </span>
-                          )}
-                          {standing.medals.golds === 0 && standing.medals.silvers === 0 && standing.medals.bronzes === 0 && (
-                            <span className="text-gray-400 text-xs">-</span>
-                          )}
-                        </div>
-                      </td>
+                        Medals
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {standings.map((standing, position) => (
+                      <tr 
+                        key={standing.driverTournament.id} 
+                        className={`border-b border-gray-100 hover:bg-gray-50 ${
+                          position % 2 === 0 ? 'bg-white' : 'bg-cyan-100/40'
+                        }`}
+                      >
+                        {/* Fixed position column */}
+                        <td 
+                          className="py-2 px-4 font-bold text-gray-600 border-r border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            left: 0, 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
+                          }}
+                        >
+                          {position + 1}
+                        </td>
+                        
+                        {/* Fixed driver column */}
+                        <td 
+                          className="py-2 px-4 border-r border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            left: '60px', 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
+                          }}
+                        >
+                          <div className="font-medium text-dark-500">{standing.driver?.discord_display_name || standing.driver?.discord_username || standing.driver?.name_discord}</div>
+                          <div className="text-xs text-gray-500">{standing.driver?.name_gt7}</div>
+                        </td>
+                        
+                        {/* Scrollable race columns */}
+                        {tournamentRaces.map(race => {
+                          const racePoints = standing.racePoints[race.id];
+                          const isNumericPoints = typeof racePoints === 'number' && racePoints > 0;
+                          const isDNS = racePoints === 'DNS';
+                          const isAbsent = racePoints === 'ABS';
+                          const isNotRun = racePoints === '-';
+                          
+                          // Get race result to check position for medals
+                          const results = raceResults[race.id] || [];
+                          const driverResult = results.find(r => r.id_driver === standing.driverTournament.id_driver);
+                          const racePosition = driverResult?.position || 0;
+                          
+                          return (
+                            <td key={race.id} className="text-center py-2 px-2">
+                              <div className="inline-flex items-center justify-center min-w-[60px]">
+                                <span className={`font-medium text-sm ${
+                                  isNumericPoints
+                                    ? 'text-green-800' 
+                                    : isDNS
+                                    ? 'text-orange-800'
+                                    : isAbsent
+                                    ? 'text-red-600'
+                                    : isNotRun
+                                    ? 'text-blue-600'
+                                    : 'text-gray-500'
+                                }`}>
+                                  {racePoints || 0}
+                                </span>
+                                {isNumericPoints && racePosition >= 1 && racePosition <= 3 && (
+                                  <span className="ml-1 text-xs">
+                                    {racePosition === 1 && '🥇'}
+                                    {racePosition === 2 && '🥈'}
+                                    {racePosition === 3 && '🥉'}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          );
+                        })}
+                        
+                        {/* Fixed total column */}
+                        <td 
+                          className="text-center py-2 px-4 border-l border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            right: '100px', 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
+                          }}
+                        >
+                          <span className="font-bold text-lg text-dark-500">
+                            {standing.totalPoints}
+                          </span>
+                        </td>
+                        
+                        {/* Fixed medals column */}
+                        <td 
+                          className="text-center py-2 px-4 border-l border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            right: 0, 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgba(165, 243, 252, 0.4)'
+                          }}
+                        >
+                          <div className="flex justify-center space-x-1">
+                            {standing.medals.golds > 0 && (
+                              <span className="inline-flex items-center text-xs">
+                                🥇{standing.medals.golds}
+                              </span>
+                            )}
+                            {standing.medals.silvers > 0 && (
+                              <span className="inline-flex items-center text-xs">
+                                🥈{standing.medals.silvers}
+                              </span>
+                            )}
+                            {standing.medals.bronzes > 0 && (
+                              <span className="inline-flex items-center text-xs">
+                                🥉{standing.medals.bronzes}
+                              </span>
+                            )}
+                            {standing.medals.golds === 0 && standing.medals.silvers === 0 && standing.medals.bronzes === 0 && (
+                              <span className="text-gray-400 text-xs">-</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                /* Pairs Standings Table */
+                <table className="w-full border-collapse" style={{ minWidth: 'max-content' }}>
+                  <thead 
+                    className="bg-white border-b-2 border-gray-200"
+                    style={{ 
+                      position: 'sticky', 
+                      top: 0, 
+                      zIndex: 30,
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                    }}
+                  >
+                    <tr>
+                      {/* Fixed columns */}
+                      <th 
+                        className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
+                        style={{ position: 'sticky', left: 0, zIndex: 40, minWidth: '60px' }}
+                      >
+                        Pos
+                      </th>
+                      <th 
+                        className="text-left py-2 px-4 font-bold text-gray-700 border-r border-gray-200 bg-white"
+                        style={{ position: 'sticky', left: '60px', zIndex: 40, minWidth: '220px' }}
+                      >
+                        Pair
+                      </th>
+                      
+                      {/* Scrollable race columns */}
+                      {tournamentRaces.map((race, index) => (
+                        <th key={race.id} className="text-center py-2 px-2 font-bold text-gray-700" style={{ minWidth: '100px' }}>
+                          <div className="text-xs">Round {index + 1}</div>
+                          <div className="text-xs font-medium text-gray-800">{abbreviateTrack(race.track)}</div>
+                          <div className="text-xs text-gray-500">{new Date(race.datetime).toLocaleDateString()}</div>
+                        </th>
+                      ))}
+                      
+                      {/* Fixed right columns */}
+                      <th 
+                        className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
+                        style={{ position: 'sticky', right: '120px', zIndex: 40, minWidth: '80px' }}
+                      >
+                        Total
+                      </th>
+                      <th 
+                        className="text-center py-2 px-4 font-bold text-gray-700 border-l border-gray-200 bg-white"
+                        style={{ position: 'sticky', right: 0, zIndex: 40, minWidth: '120px' }}
+                      >
+                        Races Together
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pairsStandings.map((pairStanding, position) => (
+                      <tr 
+                        key={pairStanding.pareja.id} 
+                        className={`border-b border-gray-100 hover:bg-gray-50 ${
+                          position % 2 === 0 ? 'bg-white' : 'bg-purple-50'
+                        }`}
+                      >
+                        {/* Fixed position column */}
+                        <td 
+                          className="py-2 px-4 font-bold text-gray-600 border-r border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            left: 0, 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgb(250, 245, 255)'
+                          }}
+                        >
+                          {position + 1}
+                        </td>
+                        
+                        {/* Fixed pair column */}
+                        <td 
+                          className="py-2 px-4 border-r border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            left: '60px', 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgb(250, 245, 255)'
+                          }}
+                        >
+                          <div className="font-medium text-dark-500 text-sm">{pairStanding.pareja.nombre}</div>
+                          <div className="text-xs text-gray-600">
+                            {pairStanding.driver1?.discord_display_name || pairStanding.driver1?.discord_username || pairStanding.driver1?.name_discord} + {' '}
+                            {pairStanding.driver2?.discord_display_name || pairStanding.driver2?.discord_username || pairStanding.driver2?.name_discord}
+                          </div>
+                        </td>
+                        
+                        {/* Scrollable race columns */}
+                        {tournamentRaces.map(race => {
+                          const racePoints = pairStanding.racePoints[race.id];
+                          const isNumericPoints = typeof racePoints === 'number' && racePoints > 0;
+                          const isDNS = racePoints === 'DNS';
+                          const isAbsent = racePoints === 'ABS';
+                          const isNotRun = racePoints === '-';
+                          const isMixed = racePoints === 'MIXED';
+                          
+                          return (
+                            <td key={race.id} className="text-center py-2 px-2">
+                              <div className="inline-flex items-center justify-center min-w-[80px]">
+                                <span className={`font-medium text-sm ${
+                                  isNumericPoints
+                                    ? 'text-purple-800' 
+                                    : isDNS
+                                    ? 'text-orange-800'
+                                    : isAbsent
+                                    ? 'text-red-600'
+                                    : isNotRun
+                                    ? 'text-blue-600'
+                                    : isMixed
+                                    ? 'text-amber-600'
+                                    : 'text-gray-500'
+                                }`}>
+                                  {racePoints || 0}
+                                </span>
+                              </div>
+                            </td>
+                          );
+                        })}
+                        
+                        {/* Fixed total column */}
+                        <td 
+                          className="text-center py-2 px-4 border-l border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            right: '120px', 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgb(250, 245, 255)'
+                          }}
+                        >
+                          <span className="font-bold text-lg text-purple-600">
+                            {pairStanding.totalPoints}
+                          </span>
+                        </td>
+                        
+                        {/* Fixed races together column */}
+                        <td 
+                          className="text-center py-2 px-4 border-l border-gray-200"
+                          style={{ 
+                            position: 'sticky', 
+                            right: 0, 
+                            zIndex: 20,
+                            backgroundColor: position % 2 === 0 ? 'white' : 'rgb(250, 245, 255)'
+                          }}
+                        >
+                          <span className="text-sm text-gray-600">
+                            {pairStanding.bothParticipated}/{tournamentRaces.length}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
         </div>
@@ -432,9 +708,10 @@ function TournamentStandingsModal({
 
 export default function TournamentsPage() {
   const { data: tournaments, loading, error, refetch } = useTournaments();
-  const { data: driverTournaments, refetch: refetchRegistrations } = useDriverTournaments();
+  const { data: driverTournaments, loading: loadingDriverTournaments, error: errorDriverTournaments, refetch: refetchRegistrations } = useDriverTournaments();
   const { data: drivers } = useDrivers();
   const { data: races } = useRaces();
+  const { userRole, isAdmin, canEdit, logout } = useAuth();
   
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -442,12 +719,14 @@ export default function TournamentsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewingTournament, setViewingTournament] = useState<Tournament | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [showLobbySettings, setShowLobbySettings] = useState(false);
   
   // Registration modal states
   const [isRegistrationModalOpen, setIsRegistrationModalOpen] = useState(false);
   const [selectedTournamentForRegistration, setSelectedTournamentForRegistration] = useState<Tournament | null>(null);
   const [selectedDriver, setSelectedDriver] = useState<number>(0);
   const [isRegistrationSubmitting, setIsRegistrationSubmitting] = useState(false);
+  const [registrationTab, setRegistrationTab] = useState<'drivers' | 'pairs'>('drivers');
   
   // Tournament standings modal state
   const [isStandingsModalOpen, setIsStandingsModalOpen] = useState(false);
@@ -478,12 +757,53 @@ export default function TournamentsPage() {
   }) : [];
   
   // Form states
+  // Default lobby settings
+  const getDefaultLobbySettings = () => ({
+    // Vehicle Settings
+    car_category: '',
+    power_limit: '',
+    weight_limit: '',
+    pp_limit: '',
+    tire_compound: '',
+    fuel_consumption: 'x1',
+    tire_wear: 'x1',
+    
+    // Race Settings
+    start_type: '',
+    grid_order: '',
+    boost: '',
+    slipstream: '',
+    off_track_grip: 'real',
+    refuel_rate: '1',
+    
+    // Track Settings
+    weather: '',
+    time_of_day: '',
+    time_progression: '',
+    surface_water: false,
+    track_limits: false,
+    
+    // Assists & Penalties
+    driving_aids: '',
+    abs: '',
+    tcs: '',
+    asm: '',
+    transmission: '',
+    driving_line: '',
+    braking_indicator: '',
+    ghosting: '',
+    penalties: ''
+  });
+
   const [formData, setFormData] = useState({
     name: '',
     date_start: '',
     date_finish: '',
     rules: '',
-    settings: ''
+    settings: '',
+    points_systems: [] as { name: string; description: string; points: number[] }[],
+    drop_one_rule: false,
+    lobby_settings: getDefaultLobbySettings()
   });
 
   // Handle form submission
@@ -500,7 +820,16 @@ export default function TournamentsPage() {
       
       setIsModalOpen(false);
       setEditingTournament(null);
-      setFormData({ name: '', date_start: '', date_finish: '', rules: '', settings: '' });
+      setFormData({ 
+        name: '', 
+        date_start: '', 
+        date_finish: '', 
+        rules: '', 
+        settings: '', 
+        points_systems: [],
+        drop_one_rule: false,
+        lobby_settings: getDefaultLobbySettings()
+      });
       refetch();
     } catch (error) {
       console.error('Error saving tournament:', error);
@@ -508,6 +837,159 @@ export default function TournamentsPage() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // Convert tournament lobby settings to form format
+  const convertLobbySettings = (lobbySettings: any) => {
+    const defaults = getDefaultLobbySettings();
+    if (!lobbySettings) return defaults;
+    
+    return {
+      car_category: lobbySettings.car_category || defaults.car_category,
+      power_limit: lobbySettings.power_limit?.toString() || defaults.power_limit,
+      weight_limit: lobbySettings.weight_limit?.toString() || defaults.weight_limit,
+      pp_limit: lobbySettings.pp_limit?.toString() || defaults.pp_limit,
+      tire_compound: lobbySettings.tire_compound || defaults.tire_compound,
+      fuel_consumption: lobbySettings.fuel_consumption || defaults.fuel_consumption,
+      tire_wear: lobbySettings.tire_wear || defaults.tire_wear,
+      start_type: lobbySettings.start_type || defaults.start_type,
+      grid_order: lobbySettings.grid_order || defaults.grid_order,
+      boost: lobbySettings.boost || defaults.boost,
+      slipstream: lobbySettings.slipstream || defaults.slipstream,
+      off_track_grip: lobbySettings.off_track_grip || defaults.off_track_grip,
+      refuel_rate: lobbySettings.refuel_rate || defaults.refuel_rate,
+      weather: lobbySettings.weather || defaults.weather,
+      time_of_day: lobbySettings.time_of_day || defaults.time_of_day,
+      time_progression: lobbySettings.time_progression || defaults.time_progression,
+      surface_water: Boolean(lobbySettings.surface_water),
+      track_limits: Boolean(lobbySettings.track_limits),
+      driving_aids: lobbySettings.driving_aids || defaults.driving_aids,
+      abs: lobbySettings.abs || defaults.abs,
+      tcs: lobbySettings.tcs || defaults.tcs,
+      asm: lobbySettings.asm || defaults.asm,
+      transmission: lobbySettings.transmission || defaults.transmission,
+      driving_line: lobbySettings.driving_line || defaults.driving_line,
+      braking_indicator: lobbySettings.braking_indicator || defaults.braking_indicator,
+      ghosting: lobbySettings.ghosting || defaults.ghosting,
+      penalties: lobbySettings.penalties || defaults.penalties
+    };
+  };
+
+  // Format lobby settings for display
+  const formatLobbySettingsForDisplay = (lobbySettings: any) => {
+    if (!lobbySettings) return null;
+    
+    const formatValue = (value: any, defaultText = 'Not set') => {
+      if (value === '' || value === null || value === undefined) return defaultText;
+      return value;
+    };
+
+    const formatCategory = (value: string) => {
+      const categories: { [key: string]: string } = {
+        'depends_on_race': '🏁 Depends on each race',
+        'all': 'All Cars',
+        'gr1': 'Gr.1',
+        'gr2': 'Gr.2', 
+        'gr3': 'Gr.3',
+        'gr4': 'Gr.4',
+        'grb': 'Gr.B',
+        'sf19': 'SF19',
+        'sf23': 'SF23',
+        'f1500': 'F1500',
+        'f3500': 'F3500',
+        'n100': 'N100',
+        'n200': 'N200',
+        'n300': 'N300',
+        'n400': 'N400',
+        'n500': 'N500',
+        'n600': 'N600',
+        'n700': 'N700',
+        'n800': 'N800',
+        'n900': 'N900',
+        'n1000': 'N1000'
+      };
+      return categories[value] || formatValue(value);
+    };
+
+    const formatTireCompound = (value: string) => {
+      const compounds: { [key: string]: string } = {
+        'unrestricted': 'Unrestricted',
+        'comfort_hard': 'Comfort Hard',
+        'comfort_medium': 'Comfort Medium',
+        'comfort_soft': 'Comfort Soft',
+        'sport_hard': 'Sport Hard',
+        'sport_medium': 'Sport Medium',
+        'sport_soft': 'Sport Soft',
+        'racing_hard': 'Racing Hard',
+        'racing_medium': 'Racing Medium',
+        'racing_soft': 'Racing Soft',
+        'racing_intermediate': 'Racing Intermediate',
+        'racing_wet': 'Racing Wet'
+      };
+      return compounds[value] || formatValue(value);
+    };
+
+    const formatWeather = (value: string) => {
+      const weatherOptions: { [key: string]: string } = {
+        'depends_on_race': '🏁 Depends on each race',
+        'clear': 'Clear',
+        'cloudy': 'Cloudy',
+        'rain': 'Rain',
+        'heavy_rain': 'Heavy Rain',
+        'variable': 'Variable'
+      };
+      return weatherOptions[value] || formatValue(value);
+    };
+
+    const formatTimeOfDay = (value: string) => {
+      const timeOptions: { [key: string]: string } = {
+        'depends_on_race': '🏁 Depends on each race',
+        'morning': 'Morning',
+        'noon': 'Noon',
+        'afternoon': 'Afternoon',
+        'evening': 'Evening',
+        'night': 'Night'
+      };
+      return timeOptions[value] || formatValue(value);
+    };
+
+    return {
+      vehicle: {
+        car_category: formatCategory(lobbySettings.car_category),
+        power_limit: formatValue(lobbySettings.power_limit ? `${lobbySettings.power_limit} HP` : ''),
+        weight_limit: formatValue(lobbySettings.weight_limit ? `${lobbySettings.weight_limit} kg` : ''),
+        pp_limit: formatValue(lobbySettings.pp_limit ? `${lobbySettings.pp_limit} PP` : ''),
+        tire_compound: formatTireCompound(lobbySettings.tire_compound),
+        fuel_consumption: formatValue(lobbySettings.fuel_consumption),
+        tire_wear: formatValue(lobbySettings.tire_wear),
+        refuel_rate: formatValue(lobbySettings.refuel_rate ? `${lobbySettings.refuel_rate} L/s` : '')
+      },
+      race: {
+        start_type: formatValue(lobbySettings.start_type?.replace('_', ' ')),
+        grid_order: formatValue(lobbySettings.grid_order?.replace('_', ' ')),
+        boost: formatValue(lobbySettings.boost),
+        slipstream: formatValue(lobbySettings.slipstream),
+        off_track_grip: formatValue(lobbySettings.off_track_grip?.replace('_', ' '))
+      },
+      track: {
+        weather: formatWeather(lobbySettings.weather),
+        time_of_day: formatTimeOfDay(lobbySettings.time_of_day),
+        time_progression: formatValue(lobbySettings.time_progression),
+        surface_water: lobbySettings.surface_water ? 'Enabled' : 'Disabled',
+        track_limits: lobbySettings.track_limits ? 'Enabled' : 'Disabled'
+      },
+      assists: {
+        driving_aids: formatValue(lobbySettings.driving_aids),
+        abs: formatValue(lobbySettings.abs),
+        tcs: formatValue(lobbySettings.tcs),
+        asm: formatValue(lobbySettings.asm),
+        transmission: formatValue(lobbySettings.transmission),
+        driving_line: formatValue(lobbySettings.driving_line?.replace('_', ' ')),
+        braking_indicator: formatValue(lobbySettings.braking_indicator),
+        ghosting: formatValue(lobbySettings.ghosting),
+        penalties: formatValue(lobbySettings.penalties)
+      }
+    };
   };
 
   // Handle edit
@@ -518,7 +1000,10 @@ export default function TournamentsPage() {
       date_start: tournament.date_start.split('T')[0], // Convert to YYYY-MM-DD
       date_finish: tournament.date_finish.split('T')[0],
       rules: tournament.rules || '',
-      settings: tournament.settings || ''
+      settings: tournament.settings || '',
+      points_systems: tournament.points_systems || [],
+      drop_one_rule: tournament.drop_one_rule || false,
+      lobby_settings: convertLobbySettings(tournament.lobby_settings)
     });
     setIsModalOpen(true);
   };
@@ -562,7 +1047,16 @@ export default function TournamentsPage() {
   // Handle create new
   const handleCreateNew = () => {
     setEditingTournament(null);
-    setFormData({ name: '', date_start: '', date_finish: '', rules: '', settings: '' });
+    setFormData({ 
+      name: '', 
+      date_start: '', 
+      date_finish: '', 
+      rules: '', 
+      settings: '', 
+      points_systems: [],
+      drop_one_rule: false,
+      lobby_settings: getDefaultLobbySettings()
+    });
     setIsModalOpen(true);
   };
 
@@ -576,6 +1070,7 @@ export default function TournamentsPage() {
   const handleManageRegistrations = (tournament: Tournament) => {
     setSelectedTournamentForRegistration(tournament);
     setSelectedDriver(0);
+    setRegistrationTab('drivers'); // Reset to drivers tab
     setIsRegistrationModalOpen(true);
   };
 
@@ -605,18 +1100,31 @@ export default function TournamentsPage() {
 
     setIsRegistrationSubmitting(true);
     try {
-      await createDriverTournament({
+      const result = await createDriverTournament({
         id_tournament: selectedTournamentForRegistration.id,
         id_driver: selectedDriver
       });
       
+      console.log('Registration successful:', result);
       await refetchRegistrations();
       // Don't close modal, just reset driver selection
       setSelectedDriver(0);
+      alert('Driver registered successfully!');
     } catch (error: unknown) {
       console.error('Error registering driver:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Error registering driver. Please try again.';
-      alert(errorMessage);
+      
+      // Better error handling
+      if (error instanceof Error) {
+        if (error.message.includes('400')) {
+          alert('Driver is already registered in this tournament');
+        } else if (error.message.includes('404')) {
+          alert('Driver or tournament not found');
+        } else {
+          alert(`Error registering driver: ${error.message}`);
+        }
+      } else {
+        alert('Unknown error occurred while registering driver. Please try again.');
+      }
     } finally {
       setIsRegistrationSubmitting(false);
     }
@@ -637,11 +1145,17 @@ export default function TournamentsPage() {
 
   // Get registrations for a specific tournament
   const getTournamentRegistrations = (tournamentId: number) => {
-    return driverTournaments?.filter(dt => dt.id_tournament === tournamentId) || [];
+    if (!driverTournaments) {
+      return [];
+    }
+    
+    const registrations = driverTournaments.filter(dt => dt.id_tournament === tournamentId);
+    return registrations;
   };
 
   return (
-    <div className="min-h-screen bg-white">
+    <ProtectedRoute>
+      <div className="min-h-screen bg-white">
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -943,7 +1457,7 @@ export default function TournamentsPage() {
       {/* Tournament Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg max-w-md w-full p-6">
+          <div className="bg-white rounded-lg max-w-4xl w-full p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-lg font-semibold text-dark-500">
                 {editingTournament ? 'Edit Tournament' : 'Create New Tournament'}
@@ -958,71 +1472,221 @@ export default function TournamentsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Tournament Name *
-                </label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                  placeholder="Enter tournament name"
-                  required
-                />
+            <form onSubmit={handleSubmit} className="space-y-6">
+              {/* Basic Information Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tournament Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+                    placeholder="Enter tournament name"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Start Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.date_start}
+                    onChange={(e) => setFormData({ ...formData, date_start: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    End Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.date_finish}
+                    onChange={(e) => setFormData({ ...formData, date_finish: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+                    required
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Start Date *
-                </label>
-                <input
-                  type="date"
-                  value={formData.date_start}
-                  onChange={(e) => setFormData({ ...formData, date_start: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                  required
-                />
+              {/* Text Areas Section */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tournament Rules
+                  </label>
+                  <textarea
+                    value={formData.rules}
+                    onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+                    placeholder="Enter tournament rules (e.g., FIA GT3 regulations, no assists allowed, etc.)"
+                    rows={3}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tournament Settings
+                  </label>
+                  <textarea
+                    value={formData.settings}
+                    onChange={(e) => setFormData({ ...formData, settings: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
+                    placeholder="Enter tournament settings (e.g., race distance, weather conditions, tire restrictions, etc.)"
+                    rows={3}
+                  />
+                </div>
               </div>
 
+              {/* Drop One Rule Configuration */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  End Date *
-                </label>
-                <input
-                  type="date"
-                  value={formData.date_finish}
-                  onChange={(e) => setFormData({ ...formData, date_finish: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                  required
-                />
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="checkbox"
+                    id="drop_one_rule"
+                    checked={formData.drop_one_rule}
+                    onChange={(e) => setFormData({ ...formData, drop_one_rule: e.target.checked })}
+                    className="w-4 h-4 text-accent-600 bg-gray-100 border-gray-300 rounded focus:ring-accent-500 focus:ring-2"
+                  />
+                  <label htmlFor="drop_one_rule" className="text-sm font-medium text-gray-700">
+                    Drop One Rule
+                  </label>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  🏆 When enabled, each driver's lowest score will be excluded from the championship calculation
+                </p>
               </div>
 
+              {/* Lobby Settings Configuration */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Tournament Rules
-                </label>
-                <textarea
-                  value={formData.rules}
-                  onChange={(e) => setFormData({ ...formData, rules: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                  placeholder="Enter tournament rules (e.g., FIA GT3 regulations, no assists allowed, etc.)"
-                  rows={3}
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowLobbySettings(true)}
+                  className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                >
+                  <span>⚙️</span>
+                  <span>Configurar Lobby Settings GT7</span>
+                </button>
+                <p className="text-xs text-gray-500 mt-1">
+                  🏁 Configure car restrictions, race settings, track conditions, and penalties for GT7 lobbies
+                </p>
               </div>
 
+              {/* Points Systems Configuration */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Tournament Settings
-                </label>
-                <textarea
-                  value={formData.settings}
-                  onChange={(e) => setFormData({ ...formData, settings: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-transparent"
-                  placeholder="Enter tournament settings (e.g., race distance, weather conditions, tire restrictions, etc.)"
-                  rows={3}
-                />
+                <div className="flex justify-between items-center mb-2">
+                  <label className="block text-sm font-medium text-gray-700">
+                    Points Systems Configuration
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newSystem = {
+                        name: '',
+                        description: '',
+                        points: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0]
+                      };
+                      setFormData({ 
+                        ...formData, 
+                        points_systems: [...formData.points_systems, newSystem] 
+                      });
+                    }}
+                    className="px-3 py-1 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600 transition-colors"
+                  >
+                    + Add System
+                  </button>
+                </div>
+                
+                <div className="space-y-4 max-h-80 overflow-y-auto">
+                  {formData.points_systems.map((system, index) => (
+                    <div key={index} className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                      <div className="flex justify-between items-start mb-3">
+                        <h4 className="text-sm font-medium text-gray-800">System #{index + 1}</h4>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newSystems = formData.points_systems.filter((_, i) => i !== index);
+                            setFormData({ ...formData, points_systems: newSystems });
+                          }}
+                          className="text-red-500 hover:text-red-700 text-sm"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+                          <input
+                            type="text"
+                            value={system.name}
+                            onChange={(e) => {
+                              const newSystems = [...formData.points_systems];
+                              newSystems[index] = { ...system, name: e.target.value };
+                              setFormData({ ...formData, points_systems: newSystems });
+                            }}
+                            className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-accent-500 focus:border-transparent"
+                            placeholder="e.g., Main Race, Sprint"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Description</label>
+                          <input
+                            type="text"
+                            value={system.description}
+                            onChange={(e) => {
+                              const newSystems = [...formData.points_systems];
+                              newSystems[index] = { ...system, description: e.target.value };
+                              setFormData({ ...formData, points_systems: newSystems });
+                            }}
+                            className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-accent-500 focus:border-transparent"
+                            placeholder="e.g., Standard F1 points"
+                          />
+                        </div>
+                      </div>
+                      
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-2">Points Distribution (Positions 1-16)</label>
+                        <div className="grid grid-cols-8 gap-2">
+                          {system.points.map((points, pointIndex) => (
+                            <div key={pointIndex} className="flex items-center space-x-1">
+                              <span className="text-xs text-gray-500 w-6">P{pointIndex + 1}:</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={points}
+                                onChange={(e) => {
+                                  const newSystems = [...formData.points_systems];
+                                  const newPoints = [...system.points];
+                                  newPoints[pointIndex] = Number(e.target.value) || 0;
+                                  newSystems[index] = { ...system, points: newPoints };
+                                  setFormData({ ...formData, points_systems: newSystems });
+                                }}
+                                className="w-12 px-1 py-1 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-accent-500 focus:border-transparent"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  
+                  {formData.points_systems.length === 0 && (
+                    <div className="text-center py-8 text-gray-500">
+                      <p className="text-sm">No points systems configured yet.</p>
+                      <p className="text-xs">Click "Add System" to create your first points system.</p>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex space-x-3 pt-4">
@@ -1158,14 +1822,175 @@ export default function TournamentsPage() {
                   </div>
                 )}
 
-                {!viewingTournament.rules && !viewingTournament.settings && (
+                {/* GT7 Lobby Settings Section */}
+                {viewingTournament.lobby_settings && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-2">🏁 GT7 Lobby Settings</label>
+                    <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                      {(() => {
+                        const formatted = formatLobbySettingsForDisplay(viewingTournament.lobby_settings);
+                        if (!formatted) return <p className="text-gray-500">No lobby settings configured</p>;
+                        
+                        return (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                            {/* Vehicle Settings */}
+                            <div>
+                              <h5 className="font-semibold text-gray-800 mb-2 flex items-center">
+                                <span className="mr-2">🚗</span>Vehicle Settings
+                              </h5>
+                              <div className="space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Car Category:</span>
+                                  <span className="font-medium">{formatted.vehicle.car_category}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Power Limit:</span>
+                                  <span className="font-medium">{formatted.vehicle.power_limit}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Weight Limit:</span>
+                                  <span className="font-medium">{formatted.vehicle.weight_limit}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">PP Limit:</span>
+                                  <span className="font-medium">{formatted.vehicle.pp_limit}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Tire Compound:</span>
+                                  <span className="font-medium">{formatted.vehicle.tire_compound}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Fuel Consumption:</span>
+                                  <span className="font-medium">{formatted.vehicle.fuel_consumption}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Tire Wear:</span>
+                                  <span className="font-medium">{formatted.vehicle.tire_wear}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Refuel Rate:</span>
+                                  <span className="font-medium">{formatted.vehicle.refuel_rate}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Race Settings */}
+                            <div>
+                              <h5 className="font-semibold text-gray-800 mb-2 flex items-center">
+                                <span className="mr-2">🏁</span>Race Settings
+                              </h5>
+                              <div className="space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Start Type:</span>
+                                  <span className="font-medium">{formatted.race.start_type}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Grid Order:</span>
+                                  <span className="font-medium">{formatted.race.grid_order}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Boost:</span>
+                                  <span className="font-medium">{formatted.race.boost}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Slipstream:</span>
+                                  <span className="font-medium">{formatted.race.slipstream}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Off-Track Grip:</span>
+                                  <span className="font-medium">{formatted.race.off_track_grip}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Track Settings */}
+                            <div>
+                              <h5 className="font-semibold text-gray-800 mb-2 flex items-center">
+                                <span className="mr-2">🌍</span>Track Settings
+                              </h5>
+                              <div className="space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Weather:</span>
+                                  <span className="font-medium">{formatted.track.weather}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Time of Day:</span>
+                                  <span className="font-medium">{formatted.track.time_of_day}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Time Progression:</span>
+                                  <span className="font-medium">{formatted.track.time_progression}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Surface Water:</span>
+                                  <span className="font-medium">{formatted.track.surface_water}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Track Limits:</span>
+                                  <span className="font-medium">{formatted.track.track_limits}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Assists & Penalties */}
+                            <div>
+                              <h5 className="font-semibold text-gray-800 mb-2 flex items-center">
+                                <span className="mr-2">🛡️</span>Assists & Penalties
+                              </h5>
+                              <div className="space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Driving Aids:</span>
+                                  <span className="font-medium">{formatted.assists.driving_aids}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">ABS:</span>
+                                  <span className="font-medium">{formatted.assists.abs}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">TCS:</span>
+                                  <span className="font-medium">{formatted.assists.tcs}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">ASM:</span>
+                                  <span className="font-medium">{formatted.assists.asm}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Transmission:</span>
+                                  <span className="font-medium">{formatted.assists.transmission}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Driving Line:</span>
+                                  <span className="font-medium">{formatted.assists.driving_line}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Braking Indicator:</span>
+                                  <span className="font-medium">{formatted.assists.braking_indicator}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Ghosting:</span>
+                                  <span className="font-medium">{formatted.assists.ghosting}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">Penalties:</span>
+                                  <span className="font-medium">{formatted.assists.penalties}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                )}
+
+                {!viewingTournament.rules && !viewingTournament.settings && !viewingTournament.lobby_settings && (
                   <div className="text-center py-8">
                     <div className="text-gray-400 mb-2">
                       <svg className="mx-auto h-12 w-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>
                     </div>
-                    <p className="text-gray-500">No additional rules or settings defined for this tournament.</p>
+                    <p className="text-gray-500">No additional rules, settings, or lobby configuration defined for this tournament.</p>
                   </div>
                 )}
               </div>
@@ -1208,7 +2033,7 @@ export default function TournamentsPage() {
           <div className="bg-white rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
             <div className="flex justify-between items-center p-6 border-b border-gray-200">
               <div>
-                <h3 className="text-xl font-bold text-dark-500">Tournament Registrations</h3>
+                <h3 className="text-xl font-bold text-dark-500">Tournament Management</h3>
                 <p className="text-gray-600">{selectedTournamentForRegistration.name}</p>
               </div>
               <button
@@ -1221,113 +2046,233 @@ export default function TournamentsPage() {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto max-h-[calc(90vh-180px)]">
-              {/* Add New Registration Form */}
-              <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                <h4 className="text-lg font-semibold text-dark-500 mb-4">Register New Driver</h4>
-                <form onSubmit={handleRegistrationSubmit} className="flex items-end gap-4">
-                  <div className="flex-1">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Select Driver
-                    </label>
-                    <select
-                      value={selectedDriver}
-                      onChange={(e) => setSelectedDriver(Number(e.target.value))}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
-                      required
-                    >
-                      <option value={0}>Choose a driver...</option>
-                      {drivers?.filter(driver => 
-                        !getTournamentRegistrations(selectedTournamentForRegistration.id)
-                          .some(reg => reg.id_driver === driver.id)
-                      ).map((driver) => (
-                        <option key={driver.id} value={driver.id}>
-                          {driver.name_discord} ({driver.name_gt7})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="submit"
-                    className="bg-brown-500 text-white px-6 py-2 rounded-lg hover:bg-brown-600 transition-colors font-medium disabled:opacity-50"
-                    disabled={isRegistrationSubmitting || selectedDriver === 0}
-                  >
-                    {isRegistrationSubmitting ? 'Registering...' : 'Register'}
-                  </button>
-                </form>
-              </div>
-
-              {/* Current Registrations */}
-              <div>
-                <h4 className="text-lg font-semibold text-dark-500 mb-4">
-                  Registered Drivers ({getTournamentRegistrations(selectedTournamentForRegistration.id).length})
-                </h4>
-                
-                {getTournamentRegistrations(selectedTournamentForRegistration.id).length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead>
-                        <tr className="border-b border-gray-200">
-                          <th className="text-left py-3 px-4 font-medium text-gray-600">#</th>
-                          <th className="text-left py-3 px-4 font-medium text-gray-600">Discord Name</th>
-                          <th className="text-left py-3 px-4 font-medium text-gray-600">PSN Name</th>
-                          <th className="text-left py-3 px-4 font-medium text-gray-600">GT7 Name</th>
-                          <th className="text-center py-3 px-4 font-medium text-gray-600">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {getTournamentRegistrations(selectedTournamentForRegistration.id)
-                          .map((registration, index) => {
-                            // Find the full driver data to get PSN name
-                            const fullDriverData = drivers?.find(d => d.id === registration.id_driver);
-                            return (
-                              <tr key={registration.id} className="border-b border-gray-100 hover:bg-gray-50">
-                                <td className="py-3 px-4 text-gray-600">{index + 1}</td>
-                                <td className="py-3 px-4 font-medium text-dark-500">{registration.driver_name}</td>
-                                <td className="py-3 px-4 text-gray-600">{fullDriverData?.name_psn || 'N/A'}</td>
-                                <td className="py-3 px-4 text-gray-600">{registration.driver_gt7_name}</td>
-                                <td className="py-3 px-4 text-center">
-                                  <button 
-                                    onClick={() => handleRemoveRegistration(registration.id, registration.driver_name || '')}
-                                    className="bg-red-500 text-white px-3 py-1 rounded text-sm hover:bg-red-600 transition-colors"
-                                  >
-                                    Remove
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="text-center py-8 text-gray-500">
-                    <svg className="mx-auto h-12 w-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                    </svg>
-                    <p>No drivers registered yet</p>
-                    <p className="text-sm">Start by registering drivers above</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Info Note */}
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-6">
-                <div className="flex">
-                  <svg className="w-5 h-5 text-blue-400 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                  </svg>
-                  <div>
-                    <h4 className="text-sm font-medium text-blue-800">Tournament Registration</h4>
-                    <p className="text-sm text-blue-700 mt-1">
-                      This is the basic driver registration for the tournament. Championship standings and points will be managed separately.
-                    </p>
-                  </div>
-                </div>
-              </div>
+            {/* Tab Navigation */}
+            <div className="border-b border-gray-200">
+              <nav className="flex space-x-8 px-6">
+                <button
+                  onClick={() => setRegistrationTab('drivers')}
+                  className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                    registrationTab === 'drivers'
+                      ? 'border-brown-500 text-brown-600'
+                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                  }`}
+                >
+                  Driver Registrations
+                </button>
+                <button
+                  onClick={() => setRegistrationTab('pairs')}
+                  className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                    registrationTab === 'pairs'
+                      ? 'border-brown-500 text-brown-600'
+                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                  }`}
+                >
+                  Tournament Pairs
+                </button>
+              </nav>
             </div>
 
-            <div className="flex justify-end space-x-4 p-6 border-t border-gray-200">
+            <div className="p-4 overflow-y-auto max-h-[calc(90vh-220px)]">
+              {registrationTab === 'drivers' ? (
+                <>
+                  {/* Loading State */}
+                  {loadingDriverTournaments && (
+                    <div className="text-center py-4 text-gray-500">
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brown-500 mx-auto mb-2"></div>
+                      <p>Loading registrations...</p>
+                    </div>
+                  )}
+                  
+                  {/* Error State */}
+                  {errorDriverTournaments && (
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+                      <div className="flex">
+                        <svg className="w-5 h-5 text-red-400 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                        </svg>
+                        <div>
+                          <h4 className="text-sm font-medium text-red-800">Error loading registrations</h4>
+                          <p className="text-sm text-red-700 mt-1">{errorDriverTournaments}</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Add New Registration Form - only show when not loading */}
+                  {!loadingDriverTournaments && (
+                    <div className="bg-gray-50 rounded-lg p-3 mb-4">
+                    <h4 className="text-lg font-semibold text-dark-500 mb-2">Register New Driver</h4>
+                    
+                    {(() => {
+                      const tournamentRegistrations = getTournamentRegistrations(selectedTournamentForRegistration.id);
+                      const registeredDriverIds = new Set(tournamentRegistrations.map(reg => reg.id_driver));
+                      
+                      const availableDrivers = drivers?.filter(driver => 
+                        driver.active && !registeredDriverIds.has(driver.id)
+                      ) || [];
+                      
+                      if (availableDrivers.length === 0) {
+                        return (
+                          <div className="text-center py-4 text-gray-500">
+                            <p>No drivers available for registration.</p>
+                            <p className="text-sm">All active drivers are already registered in this tournament.</p>
+                          </div>
+                        );
+                      }
+                      
+                      return (
+                        <form onSubmit={handleRegistrationSubmit} className="flex items-end gap-4">
+                          <div className="flex-1">
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Select Driver ({availableDrivers.length} available)
+                            </label>
+                            <select
+                              value={selectedDriver}
+                              onChange={(e) => setSelectedDriver(Number(e.target.value))}
+                              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
+                              required
+                            >
+                              <option value={0}>Choose a driver...</option>
+                              {availableDrivers.map((driver) => (
+                                <option key={driver.id} value={driver.id}>
+                                  {driver.discord_display_name || driver.discord_username || driver.name_discord} ({driver.name_gt7})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <button
+                            type="submit"
+                            className="bg-brown-500 text-white px-6 py-2 rounded-lg hover:bg-brown-600 transition-colors font-medium disabled:opacity-50"
+                            disabled={isRegistrationSubmitting || selectedDriver === 0}
+                          >
+                            {isRegistrationSubmitting ? 'Registering...' : 'Register'}
+                          </button>
+                        </form>
+                      );
+                    })()}
+                  </div>
+                  )}
+
+                  {/* Current Registrations - only show when not loading */}
+                  {!loadingDriverTournaments && (
+                  <div>
+                    <h4 className="text-lg font-semibold text-dark-500 mb-2">
+                      Registered Drivers ({getTournamentRegistrations(selectedTournamentForRegistration.id).length})
+                    </h4>
+                    
+                    {getTournamentRegistrations(selectedTournamentForRegistration.id).length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full">
+                          <thead>
+                            <tr className="border-b border-gray-200">
+                              <th className="text-left py-3 px-4 font-medium text-gray-600">#</th>
+                              <th className="text-left py-3 px-4 font-medium text-gray-600">Discord Name</th>
+                              <th className="text-left py-3 px-4 font-medium text-gray-600">PSN Name</th>
+                              <th className="text-left py-3 px-4 font-medium text-gray-600">GT7 Name</th>
+                              <th className="text-center py-3 px-4 font-medium text-gray-600">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {getTournamentRegistrations(selectedTournamentForRegistration.id)
+                              .map((registration, index) => {
+                                // Find the full driver data
+                                const fullDriverData = drivers?.find(d => d.id === registration.id_driver);
+                                if (!fullDriverData) return null; // Skip if driver not found
+                                
+                                return (
+                                  <tr key={registration.id} className="border-b border-gray-100 hover:bg-gray-50">
+                                    <td className="py-3 px-4 text-gray-600">{index + 1}</td>
+                                    <td className="py-3 px-4 font-medium text-dark-500">
+                                      {fullDriverData.discord_display_name || fullDriverData.discord_username || fullDriverData.name_discord}
+                                    </td>
+                                    <td className="py-3 px-4 text-gray-600">{fullDriverData.name_psn}</td>
+                                    <td className="py-3 px-4 text-gray-600">{fullDriverData.name_gt7}</td>
+                                    <td className="py-3 px-4 text-center">
+                                      <button 
+                                        onClick={() => handleRemoveRegistration(
+                                          registration.id, 
+                                          fullDriverData.discord_display_name || fullDriverData.discord_username || fullDriverData.name_discord
+                                        )}
+                                        className="bg-red-500 text-white px-3 py-1 rounded text-sm hover:bg-red-600 transition-colors"
+                                      >
+                                        Remove
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              }).filter(Boolean)}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-gray-500">
+                        <svg className="mx-auto h-12 w-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                        </svg>
+                        <p>No drivers registered yet</p>
+                        <p className="text-sm">Start by registering drivers above</p>
+                      </div>
+                    )}
+                  </div>
+                  )}
+
+                  {/* Info Note */}
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-6">
+                    <div className="flex">
+                      <svg className="w-5 h-5 text-blue-400 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                      </svg>
+                      <div>
+                        <h4 className="text-sm font-medium text-blue-800">Tournament Registration</h4>
+                        <p className="text-sm text-blue-700 mt-1">
+                          Register drivers for individual competition. Use the "Tournament Pairs" tab to configure pairs for special tournaments.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* Tournament Pairs Tab */
+                <div>
+                  <div className="mb-4">
+                    <h4 className="text-lg font-semibold text-dark-500 mb-2">Tournament Pairs Configuration</h4>
+                    <p className="text-gray-600 text-sm">
+                      Configure pairs for special tournaments where drivers compete both individually and in pairs. 
+                      This is separate from individual driver registration.
+                    </p>
+                  </div>
+                  
+                  {/* Get registered drivers for this tournament */}
+                  {(() => {
+                    const tournamentRegistrations = getTournamentRegistrations(selectedTournamentForRegistration.id);
+                    const registeredDrivers = tournamentRegistrations
+                      .map(reg => drivers?.find(d => d.id === reg.id_driver))
+                      .filter(Boolean) as Driver[];
+
+                    if (registeredDrivers.length === 0) {
+                      return (
+                        <div className="text-center py-8 text-gray-500">
+                          <svg className="mx-auto h-12 w-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                          </svg>
+                          <p className="font-medium">No drivers registered yet</p>
+                          <p className="text-sm">Register drivers first in the "Driver Registrations" tab to configure pairs.</p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <ConfiguradorParejas 
+                        torneoId={selectedTournamentForRegistration.id.toString()}
+                        inscripciones={registeredDrivers}
+                      />
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end space-x-4 p-4 border-t border-gray-200">
               <button
                 onClick={() => setIsRegistrationModalOpen(false)}
                 className="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium"
@@ -1349,6 +2294,581 @@ export default function TournamentsPage() {
           onClose={() => setIsStandingsModalOpen(false)}
         />
       )}
+
+      {/* Lobby Settings Modal */}
+      {showLobbySettings && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <div className="flex justify-between items-center mb-6">
+                <h3 className="text-xl font-semibold text-gray-900">🏁 GT7 Lobby Settings</h3>
+                <button
+                  onClick={() => setShowLobbySettings(false)}
+                  className="text-gray-400 hover:text-gray-600 text-xl"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Vehicle Settings */}
+                <div className="space-y-4">
+                  <h4 className="text-lg font-medium text-gray-800 border-b pb-2">🚗 Vehicle Settings</h4>
+                  
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Car Category</label>
+                    <select
+                      value={formData.lobby_settings.car_category}
+                      onChange={(e) => setFormData(prev => ({
+                        ...prev,
+                        lobby_settings: { ...prev.lobby_settings, car_category: e.target.value }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                    >
+                      <option value="">Not set</option>
+                      <option value="depends_on_race">🏁 Depends on each race</option>
+                      <option value="all">All Cars</option>
+                      <option value="gr1">Gr.1</option>
+                      <option value="gr2">Gr.2</option>
+                      <option value="gr3">Gr.3</option>
+                      <option value="gr4">Gr.4</option>
+                      <option value="grb">Gr.B</option>
+                      <option value="sf19">SF19</option>
+                      <option value="sf23">SF23</option>
+                      <option value="f1500">F1500</option>
+                      <option value="f3500">F3500</option>
+                      <option value="n100">N100</option>
+                      <option value="n200">N200</option>
+                      <option value="n300">N300</option>
+                      <option value="n400">N400</option>
+                      <option value="n500">N500</option>
+                      <option value="n600">N600</option>
+                      <option value="n700">N700</option>
+                      <option value="n800">N800</option>
+                      <option value="n900">N900</option>
+                      <option value="n1000">N1000</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Power Limit (HP)</label>
+                      <input
+                        type="number"
+                        value={formData.lobby_settings.power_limit}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, power_limit: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                        placeholder="No limit"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Weight Limit (kg)</label>
+                      <input
+                        type="number"
+                        value={formData.lobby_settings.weight_limit}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, weight_limit: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                        placeholder="No limit"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">PP Limit</label>
+                      <input
+                        type="number"
+                        value={formData.lobby_settings.pp_limit}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, pp_limit: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                        placeholder="No limit"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Tire Compound</label>
+                    <select
+                      value={formData.lobby_settings.tire_compound}
+                      onChange={(e) => setFormData(prev => ({
+                        ...prev,
+                        lobby_settings: { ...prev.lobby_settings, tire_compound: e.target.value }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                    >
+                      <option value="unrestricted">Unrestricted</option>
+                      <option value="comfort_hard">Comfort Hard</option>
+                      <option value="comfort_medium">Comfort Medium</option>
+                      <option value="comfort_soft">Comfort Soft</option>
+                      <option value="sport_hard">Sport Hard</option>
+                      <option value="sport_medium">Sport Medium</option>
+                      <option value="sport_soft">Sport Soft</option>
+                      <option value="racing_hard">Racing Hard</option>
+                      <option value="racing_medium">Racing Medium</option>
+                      <option value="racing_soft">Racing Soft</option>
+                      <option value="racing_intermediate">Racing Intermediate</option>
+                      <option value="racing_wet">Racing Wet</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Fuel Consumption</label>
+                      <select
+                        value={formData.lobby_settings.fuel_consumption}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, fuel_consumption: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="x1">x1</option>
+                        <option value="x2">x2</option>
+                        <option value="x3">x3</option>
+                        <option value="x4">x4</option>
+                        <option value="x5">x5</option>
+                        <option value="x6">x6</option>
+                        <option value="x7">x7</option>
+                        <option value="x8">x8</option>
+                        <option value="x9">x9</option>
+                        <option value="x10">x10</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Tire Wear</label>
+                      <select
+                        value={formData.lobby_settings.tire_wear}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, tire_wear: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="x1">x1</option>
+                        <option value="x2">x2</option>
+                        <option value="x3">x3</option>
+                        <option value="x4">x4</option>
+                        <option value="x5">x5</option>
+                        <option value="x6">x6</option>
+                        <option value="x7">x7</option>
+                        <option value="x8">x8</option>
+                        <option value="x9">x9</option>
+                        <option value="x10">x10</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Refuel Rate</label>
+                      <select
+                        value={formData.lobby_settings.refuel_rate}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, refuel_rate: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="1">1 L/s</option>
+                        <option value="2">2 L/s</option>
+                        <option value="3">3 L/s</option>
+                        <option value="4">4 L/s</option>
+                        <option value="5">5 L/s</option>
+                        <option value="6">6 L/s</option>
+                        <option value="7">7 L/s</option>
+                        <option value="8">8 L/s</option>
+                        <option value="9">9 L/s</option>
+                        <option value="10">10 L/s</option>
+                        <option value="11">11 L/s</option>
+                        <option value="12">12 L/s</option>
+                        <option value="13">13 L/s</option>
+                        <option value="14">14 L/s</option>
+                        <option value="15">15 L/s</option>
+                        <option value="16">16 L/s</option>
+                        <option value="17">17 L/s</option>
+                        <option value="18">18 L/s</option>
+                        <option value="19">19 L/s</option>
+                        <option value="20">20 L/s</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Race Settings */}
+                <div className="space-y-4">
+                  <h4 className="text-lg font-medium text-gray-800 border-b pb-2">🏁 Race Settings</h4>
+                  
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Start Type</label>
+                      <select
+                        value={formData.lobby_settings.start_type}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, start_type: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="grid">Grid Start</option>
+                        <option value="rolling">Rolling Start</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Grid Order</label>
+                      <select
+                        value={formData.lobby_settings.grid_order}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, grid_order: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="fastest_first">Fastest First</option>
+                        <option value="slowest_first">Slowest First</option>
+                        <option value="reverse">Reverse</option>
+                        <option value="random">Random</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Boost</label>
+                      <select
+                        value={formData.lobby_settings.boost}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, boost: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="weak">Weak</option>
+                        <option value="strong">Strong</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Slipstream</label>
+                      <select
+                        value={formData.lobby_settings.slipstream}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, slipstream: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="weak">Weak</option>
+                        <option value="real">Real</option>
+                        <option value="strong">Strong</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Off-Track Grip</label>
+                      <select
+                        value={formData.lobby_settings.off_track_grip}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, off_track_grip: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="real">Real</option>
+                        <option value="low_grip_reduction">Low Grip Reduction</option>
+                        <option value="high_grip_reduction">High Grip Reduction</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Track Settings */}
+                <div className="space-y-4">
+                  <h4 className="text-lg font-medium text-gray-800 border-b pb-2">🌍 Track Settings</h4>
+                  
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Weather</label>
+                      <select
+                        value={formData.lobby_settings.weather}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, weather: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Not set</option>
+                        <option value="depends_on_race">🏁 Depends on each race</option>
+                        <option value="clear">Clear</option>
+                        <option value="cloudy">Cloudy</option>
+                        <option value="rain">Rain</option>
+                        <option value="heavy_rain">Heavy Rain</option>
+                        <option value="variable">Variable</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Time of Day</label>
+                      <select
+                        value={formData.lobby_settings.time_of_day}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, time_of_day: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Not set</option>
+                        <option value="depends_on_race">🏁 Depends on each race</option>
+                        <option value="morning">Morning</option>
+                        <option value="noon">Noon</option>
+                        <option value="afternoon">Afternoon</option>
+                        <option value="evening">Evening</option>
+                        <option value="night">Night</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Time Progression</label>
+                    <select
+                      value={formData.lobby_settings.time_progression}
+                      onChange={(e) => setFormData(prev => ({
+                        ...prev,
+                        lobby_settings: { ...prev.lobby_settings, time_progression: e.target.value }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                    >
+                      <option value="1x">1x</option>
+                      <option value="2x">2x</option>
+                      <option value="5x">5x</option>
+                      <option value="10x">10x</option>
+                      <option value="15x">15x</option>
+                      <option value="20x">20x</option>
+                      <option value="30x">30x</option>
+                      <option value="60x">60x</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        id="surface_water"
+                        checked={formData.lobby_settings.surface_water}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, surface_water: e.target.checked }
+                        }))}
+                        className="w-4 h-4 text-accent-600 bg-gray-100 border-gray-300 rounded focus:ring-accent-500 focus:ring-2"
+                      />
+                      <label htmlFor="surface_water" className="text-sm font-medium text-gray-700">
+                        Surface Water
+                      </label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        id="track_limits"
+                        checked={formData.lobby_settings.track_limits}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, track_limits: e.target.checked }
+                        }))}
+                        className="w-4 h-4 text-accent-600 bg-gray-100 border-gray-300 rounded focus:ring-accent-500 focus:ring-2"
+                      />
+                      <label htmlFor="track_limits" className="text-sm font-medium text-gray-700">
+                        Track Limits
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Assists & Penalties */}
+                <div className="space-y-4">
+                  <h4 className="text-lg font-medium text-gray-800 border-b pb-2">🛡️ Assists & Penalties</h4>
+                  
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Driving Aids</label>
+                    <select
+                      value={formData.lobby_settings.driving_aids}
+                      onChange={(e) => setFormData(prev => ({
+                        ...prev,
+                        lobby_settings: { ...prev.lobby_settings, driving_aids: e.target.value }
+                      }))}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                    >
+                      <option value="">Select...</option>
+                      <option value="prohibited">Prohibited</option>
+                      <option value="optional">Optional</option>
+                      <option value="required">Required</option>
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">ABS (Anti-lock Braking System)</label>
+                      <select
+                        value={formData.lobby_settings.abs}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, abs: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="weak">Weak</option>
+                        <option value="default">Default</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Traction Control (TCS)</label>
+                      <select
+                        value={formData.lobby_settings.tcs}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, tcs: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="on">On</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Active Stability Management (ASM)</label>
+                      <select
+                        value={formData.lobby_settings.asm}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, asm: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="on">On</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Transmission</label>
+                      <select
+                        value={formData.lobby_settings.transmission}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, transmission: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="manual">Manual</option>
+                        <option value="automatic">Automatic</option>
+                        <option value="any">Any</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Driving Line</label>
+                      <select
+                        value={formData.lobby_settings.driving_line}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, driving_line: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="corners_only">Corners Only</option>
+                        <option value="full">Full</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Braking Indicator</label>
+                      <select
+                        value={formData.lobby_settings.braking_indicator}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, braking_indicator: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="on">On</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Ghosting</label>
+                      <select
+                        value={formData.lobby_settings.ghosting}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, ghosting: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="on">On</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Penalties</label>
+                      <select
+                        value={formData.lobby_settings.penalties}
+                        onChange={(e) => setFormData(prev => ({
+                          ...prev,
+                          lobby_settings: { ...prev.lobby_settings, penalties: e.target.value }
+                        }))}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-accent-500 focus:border-accent-500"
+                      >
+                        <option value="">Select...</option>
+                        <option value="off">Off</option>
+                        <option value="weak">Weak</option>
+                        <option value="strong">Strong</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-3 mt-6 pt-4 border-t">
+                <button
+                  type="button"
+                  onClick={() => setShowLobbySettings(false)}
+                  className="px-4 py-2 text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 transition-colors"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+    </ProtectedRoute>
   );
 }

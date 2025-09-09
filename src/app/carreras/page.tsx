@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import HairpinLogo from '@/components/HairpinLogo';
+import { useAuth } from '@/contexts/AuthContext';
+import ProtectedRoute from '@/components/ProtectedRoute';
 import { 
   DndContext, 
   closestCenter,
@@ -47,6 +49,15 @@ interface RaceFormData {
   fast_lap_driver?: number;
   pole_position_time?: string;
   pole_position_driver?: number;
+  // Points configuration
+  points_system: string; // Tournament system name or 'custom'
+  custom_points?: number[]; // Array of 16 custom points for positions 1-16
+  fast_lap_point: boolean;
+  pole_position_point: boolean;
+  // Race format configuration
+  race_format: 'laps' | 'duration';
+  laps?: number; // Number of laps if race_format is 'laps'
+  duration_minutes?: number; // Duration in minutes if race_format is 'duration'
 }
 
 interface RaceResult {
@@ -122,14 +133,16 @@ function SortableTableRow({ result, index, drivers, updateResult, allResults }: 
       <td className="py-3 px-4 font-medium text-dark-500">{driver?.name_discord}</td>
       <td className="py-3 px-4 text-gray-600">{driver?.name_gt7}</td>
       <td className="py-3 px-4 text-center">
-        <input
-          type="number"
-          min="0"
-          value={result.points || ''}
-          onChange={(e) => updateResult(result.id_driver, 'points', parseInt(e.target.value) || 0)}
-          className="w-16 px-2 py-1 border border-gray-300 rounded text-center focus:ring-2 focus:ring-brown-500"
-          placeholder="0"
-        />
+        {/* Show points info instead of editable input */}
+        <div className="flex items-center justify-center">
+          <span className={`font-medium px-2 py-1 rounded text-sm ${
+            result.dns 
+              ? 'text-red-600 bg-red-50' 
+              : 'text-blue-700 bg-blue-50'
+          }`}>
+            {result.dns ? 'DNS (0 pts)' : 'Auto-calculated'}
+          </span>
+        </div>
       </td>
       <td className="py-3 px-4 text-center">
         <input
@@ -312,9 +325,85 @@ export default function RacesPage() {
     fast_lap_driver: undefined,
     pole_position_time: '',
     pole_position_driver: undefined,
+    points_system: 'custom',
+    custom_points: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0],
+    fast_lap_point: false,
+    pole_position_point: false,
+    race_format: 'laps',
+    laps: 10,
+    duration_minutes: undefined,
   });
 
   const [loading_action, setLoadingAction] = useState(false);
+  const { userRole, isAdmin, canEdit, logout } = useAuth();
+
+  // Points systems
+  const MAIN_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0];
+  const SPRINT_POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0];
+
+  // Handle tournament change
+  const handleTournamentChange = (tournamentId: number) => {
+    setFormData(prev => {
+      let newPointsSystem = prev.points_system;
+      let newCustomPoints = prev.custom_points || MAIN_POINTS;
+      
+      // If a tournament is selected, try to use its first points system
+      if (tournamentId > 0) {
+        const selectedTournament = tournaments?.find(t => t.id === tournamentId);
+        if (selectedTournament?.points_systems && selectedTournament.points_systems.length > 0) {
+          const firstSystem = selectedTournament.points_systems[0];
+          newPointsSystem = firstSystem.name;
+          newCustomPoints = [...firstSystem.points];
+        }
+      } else {
+        // No tournament selected, default to custom
+        newPointsSystem = 'custom';
+        newCustomPoints = [...MAIN_POINTS];
+      }
+      
+      return {
+        ...prev,
+        tournament_id: tournamentId,
+        points_system: newPointsSystem,
+        custom_points: newCustomPoints
+      };
+    });
+  };
+
+  // Handle points system change
+  const handlePointsSystemChange = (system: string) => {
+    let newCustomPoints = formData.custom_points || MAIN_POINTS;
+    
+    // For backward compatibility with hardcoded systems
+    if (system === 'main') {
+      newCustomPoints = [...MAIN_POINTS];
+    } else if (system === 'sprint') {
+      newCustomPoints = [...SPRINT_POINTS];
+    } else if (system !== 'custom') {
+      // It's a tournament system - find the points from the selected tournament
+      const selectedTournament = tournaments?.find(t => t.id === formData.tournament_id);
+      const tournamentSystem = selectedTournament?.points_systems?.find(ps => ps.name === system);
+      if (tournamentSystem) {
+        newCustomPoints = [...tournamentSystem.points];
+      }
+    }
+    
+    setFormData(prev => ({
+      ...prev,
+      points_system: system,
+      custom_points: newCustomPoints
+    }));
+  };
+
+  // Handle custom points change
+  const handleCustomPointChange = (position: number, points: number) => {
+    const newCustomPoints = [...(formData.custom_points || MAIN_POINTS)];
+    newCustomPoints[position] = points;
+    setFormData(prev => ({
+      ...prev,
+      custom_points: newCustomPoints
+    }));
+  };
 
   const openCreateModal = () => {
     setFormData({
@@ -329,6 +418,13 @@ export default function RacesPage() {
       fast_lap_driver: undefined,
       pole_position_time: '',
       pole_position_driver: undefined,
+      points_system: 'custom',
+      custom_points: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0],
+      fast_lap_point: false,
+      pole_position_point: false,
+      race_format: 'laps',
+      laps: 10,
+      duration_minutes: undefined,
     });
     setIsCreateModalOpen(true);
   };
@@ -347,6 +443,13 @@ export default function RacesPage() {
       fast_lap_driver: race.fast_lap_driver || undefined,
       pole_position_time: race.pole_position_time || '',
       pole_position_driver: race.pole_position_driver || undefined,
+      points_system: race.points_system || 'custom',
+      custom_points: race.custom_points || [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0],
+      fast_lap_point: race.fast_lap_point || false,
+      pole_position_point: race.pole_position_point || false,
+      race_format: race.race_format || 'laps',
+      laps: race.laps || 10,
+      duration_minutes: race.duration_minutes || undefined,
     });
     setIsEditModalOpen(true);
   };
@@ -362,12 +465,27 @@ export default function RacesPage() {
     setLoadingAction(true);
 
     try {
+      // Validate race format fields
+      if (formData.race_format === 'laps' && (!formData.laps || formData.laps < 1)) {
+        alert('Please enter a valid number of laps (minimum 1)');
+        setLoadingAction(false);
+        return;
+      }
+      
+      if (formData.race_format === 'duration' && (!formData.duration_minutes || formData.duration_minutes < 1)) {
+        alert('Please enter a valid duration in minutes (minimum 1)');
+        setLoadingAction(false);
+        return;
+      }
+
       const submitData = {
         ...formData,
         tournament_id: Number(formData.tournament_id),
         round: formData.round ? Number(formData.round) : undefined,
         fast_lap_driver: formData.fast_lap_driver ? Number(formData.fast_lap_driver) : undefined,
         pole_position_driver: formData.pole_position_driver ? Number(formData.pole_position_driver) : undefined,
+        laps: formData.race_format === 'laps' ? Number(formData.laps) : undefined,
+        duration_minutes: formData.race_format === 'duration' ? Number(formData.duration_minutes) : undefined,
       };
 
       if (isEditModalOpen && editingRace) {
@@ -672,7 +790,8 @@ export default function RacesPage() {
   }, [races]);
 
   return (
-    <div className="min-h-screen bg-white">
+    <ProtectedRoute>
+      <div className="min-h-screen bg-white">
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -821,6 +940,15 @@ export default function RacesPage() {
                           <div>
                             <span className="text-gray-600">Tournament:</span>
                             <p className="font-medium text-dark-500">{race.tournament_name || `ID: ${race.tournament_id}`}</p>
+                          </div>
+                          <div>
+                            <span className="text-gray-600">Format:</span>
+                            <p className="font-medium text-dark-500">
+                              {race.race_format === 'laps' 
+                                ? `🏁 ${race.laps || 10} Laps` 
+                                : `⏱️ ${race.duration_minutes || 20} Minutes`
+                              }
+                            </p>
                           </div>
                         </div>
 
@@ -999,8 +1127,7 @@ export default function RacesPage() {
                   </label>
                   <select
                     value={formData.tournament_id}
-                    onChange={(e) => setFormData(prev => ({ ...prev, tournament_id: Number(e.target.value) }))
-                    }
+                    onChange={(e) => handleTournamentChange(Number(e.target.value))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
                     required
                   >
@@ -1124,6 +1251,248 @@ export default function RacesPage() {
                   </>
                 )}
 
+                {/* Points Configuration */}
+                <div className="border-t pt-6">
+                  <h4 className="text-lg font-medium text-dark-500 mb-4">Points System</h4>
+                  
+                  {/* Points System Selection */}
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Points System *
+                    </label>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {/* Tournament Points Systems */}
+                      {(() => {
+                        const selectedTournament = tournaments?.find(t => t.id === formData.tournament_id);
+                        const tournamentSystems = selectedTournament?.points_systems || [];
+                        
+                        return tournamentSystems.map((system, index) => (
+                          <div key={`tournament-${index}`} className="relative">
+                            <input
+                              type="radio"
+                              id={`tournament-points-${index}`}
+                              name="points_system"
+                              value={system.name}
+                              checked={formData.points_system === system.name}
+                              onChange={(e) => handlePointsSystemChange(e.target.value)}
+                              className="sr-only"
+                            />
+                            <label
+                              htmlFor={`tournament-points-${index}`}
+                              className={`block p-4 rounded-lg border-2 cursor-pointer transition-colors ${
+                                formData.points_system === system.name
+                                  ? 'border-brown-500 bg-brown-50'
+                                  : 'border-gray-200 hover:border-gray-300'
+                              }`}
+                            >
+                              <div className="font-medium text-dark-500 mb-2">{system.name}</div>
+                              <div className="text-sm text-gray-600 mb-1">
+                                {system.description || 'Tournament points system'}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                {system.points.slice(0, 5).join(', ')}...
+                              </div>
+                            </label>
+                          </div>
+                        ));
+                      })()}
+                      
+                      {/* Custom Points System */}
+                      <div className="relative">
+                        <input
+                          type="radio"
+                          id="custom-points"
+                          name="points_system"
+                          value="custom"
+                          checked={formData.points_system === 'custom'}
+                          onChange={(e) => handlePointsSystemChange(e.target.value)}
+                          className="sr-only"
+                        />
+                        <label
+                          htmlFor="custom-points"
+                          className={`block p-4 rounded-lg border-2 cursor-pointer transition-colors ${
+                            formData.points_system === 'custom'
+                              ? 'border-brown-500 bg-brown-50'
+                              : 'border-gray-200 hover:border-gray-300'
+                          }`}
+                        >
+                          <div className="font-medium text-dark-500 mb-2">Custom</div>
+                          <div className="text-sm text-gray-600">Define your own points</div>
+                        </label>
+                      </div>
+                      
+                      {/* Message when no tournament selected */}
+                      {(!formData.tournament_id || formData.tournament_id === 0) && (
+                        <div className="col-span-full p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                          <p className="text-sm text-yellow-700">
+                            💡 Please select a tournament first to see available points systems
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Custom Points Grid */}
+                  {formData.points_system === 'custom' && (
+                    <div className="mb-4">
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Custom Points (Positions 1-16)
+                      </label>
+                      <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
+                        {(formData.custom_points || MAIN_POINTS).map((points, index) => (
+                          <div key={index} className="flex flex-col">
+                            <label className="text-xs text-gray-500 mb-1">P{index + 1}</label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="50"
+                              value={points}
+                              onChange={(e) => handleCustomPointChange(index, parseInt(e.target.value) || 0)}
+                              className="w-full px-2 py-1 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-brown-500 focus:border-transparent"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Additional Points */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="flex items-center">
+                      <input
+                        type="checkbox"
+                        id="fast_lap_point"
+                        checked={formData.fast_lap_point}
+                        onChange={(e) => setFormData(prev => ({ ...prev, fast_lap_point: e.target.checked }))}
+                        className="w-4 h-4 text-brown-600 bg-gray-100 border-gray-300 rounded focus:ring-brown-500 focus:ring-2"
+                      />
+                      <label htmlFor="fast_lap_point" className="ml-2 text-sm font-medium text-gray-700">
+                        +1 point for fastest lap
+                      </label>
+                    </div>
+                    
+                    <div className="flex items-center">
+                      <input
+                        type="checkbox"
+                        id="pole_position_point"
+                        checked={formData.pole_position_point}
+                        onChange={(e) => setFormData(prev => ({ ...prev, pole_position_point: e.target.checked }))}
+                        className="w-4 h-4 text-brown-600 bg-gray-100 border-gray-300 rounded focus:ring-brown-500 focus:ring-2"
+                      />
+                      <label htmlFor="pole_position_point" className="ml-2 text-sm font-medium text-gray-700">
+                        +1 point for pole position
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Race Format Configuration */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Race Format *
+                  </label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="relative">
+                      <input
+                        type="radio"
+                        id="laps-format"
+                        name="race_format"
+                        value="laps"
+                        checked={formData.race_format === 'laps'}
+                        onChange={(e) => setFormData(prev => ({ 
+                          ...prev, 
+                          race_format: e.target.value as 'laps' | 'duration',
+                          duration_minutes: e.target.value === 'laps' ? undefined : prev.duration_minutes || 20
+                        }))}
+                        className="sr-only"
+                      />
+                      <label
+                        htmlFor="laps-format"
+                        className={`block p-4 rounded-lg border-2 cursor-pointer transition-colors ${
+                          formData.race_format === 'laps'
+                            ? 'border-brown-500 bg-brown-50'
+                            : 'border-gray-200 hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="font-medium text-dark-500 mb-2">🏁 Laps</div>
+                        <div className="text-sm text-gray-600">Race with a fixed number of laps</div>
+                      </label>
+                    </div>
+                    
+                    <div className="relative">
+                      <input
+                        type="radio"
+                        id="duration-format"
+                        name="race_format"
+                        value="duration"
+                        checked={formData.race_format === 'duration'}
+                        onChange={(e) => setFormData(prev => ({ 
+                          ...prev, 
+                          race_format: e.target.value as 'laps' | 'duration',
+                          laps: e.target.value === 'duration' ? undefined : prev.laps || 10
+                        }))}
+                        className="sr-only"
+                      />
+                      <label
+                        htmlFor="duration-format"
+                        className={`block p-4 rounded-lg border-2 cursor-pointer transition-colors ${
+                          formData.race_format === 'duration'
+                            ? 'border-brown-500 bg-brown-50'
+                            : 'border-gray-200 hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="font-medium text-dark-500 mb-2">⏱️ Duration</div>
+                        <div className="text-sm text-gray-600">Race with a fixed time duration</div>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Race Format Inputs */}
+                  <div className="mt-4">
+                    {formData.race_format === 'laps' && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Number of Laps *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="200"
+                          value={formData.laps || ''}
+                          onChange={(e) => setFormData(prev => ({ 
+                            ...prev, 
+                            laps: e.target.value ? Number(e.target.value) : undefined 
+                          }))}
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
+                          placeholder="e.g., 10, 25, 50..."
+                          required
+                        />
+                      </div>
+                    )}
+
+                    {formData.race_format === 'duration' && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Duration (minutes) *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="480"
+                          value={formData.duration_minutes || ''}
+                          onChange={(e) => setFormData(prev => ({ 
+                            ...prev, 
+                            duration_minutes: e.target.value ? Number(e.target.value) : undefined 
+                          }))}
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
+                          placeholder="e.g., 20, 30, 60..."
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 {/* Rules */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -1210,10 +1579,11 @@ export default function RacesPage() {
                     <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
                   </svg>
                   <div>
-                    <h4 className="text-sm font-medium text-blue-800">Instructions</h4>
+                    <h4 className="text-sm font-medium text-blue-800">How it works</h4>
                     <p className="text-sm text-blue-700 mt-1">
-                      🖱️ <strong>Drag and drop</strong> rows to reorder final positions. Set grid positions and points manually. 
-                      Position changes will be calculated automatically.
+                      🖱️ <strong>Drag and drop</strong> rows to set final race positions. 
+                      🏆 Points are calculated automatically based on the race's points system configuration.
+                      🚀 Bonus points for fastest lap and pole position are added automatically if enabled.
                     </p>
                   </div>
                 </div>
@@ -1232,7 +1602,7 @@ export default function RacesPage() {
                       <th className="text-center py-3 px-4 font-medium text-gray-600">Grid Position</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Driver</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">GT7 Name</th>
-                      <th className="text-center py-3 px-4 font-medium text-gray-600">Points</th>
+                      <th className="text-center py-3 px-4 font-medium text-gray-600">Points (Auto)</th>
                       <th className="text-center py-3 px-4 font-medium text-gray-600">DNS</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Car</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Pole Position Time</th>
@@ -1428,5 +1798,6 @@ export default function RacesPage() {
         </div>
       )}
     </div>
+    </ProtectedRoute>
   );
 }
