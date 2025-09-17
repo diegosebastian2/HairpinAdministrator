@@ -70,15 +70,18 @@ interface RaceResult {
   pole_position_time?: string; // Pole position time
   car?: string; // Car used in the race
   dns?: boolean; // Did Not Start
+  manual_points?: boolean; // True if points are set manually
+  race_category?: 'GR1' | 'GR2' | 'GR3' | 'GR4' | null; // Multi-class category
 }
 
 // Componente para filas draggables
-function SortableTableRow({ result, index, drivers, updateResult, allResults }: {
+function SortableTableRow({ result, index, drivers, updateResult, allResults, isMultiClass }: {
   result: RaceResult;
   index: number;
   drivers?: any[];
   updateResult: (driverId: number, field: keyof RaceResult, value: any) => void;
   allResults: RaceResult[];
+  isMultiClass?: boolean;
 }) {
   const {
     attributes,
@@ -130,18 +133,59 @@ function SortableTableRow({ result, index, drivers, updateResult, allResults }: 
           />
         </div>
       </td>
-      <td className="py-3 px-4 font-medium text-dark-500">{driver?.name_discord}</td>
+      <td className="py-3 px-4 font-medium text-dark-500">{driver?.discord_display_name || driver?.discord_username || driver?.name_gt7}</td>
       <td className="py-3 px-4 text-gray-600">{driver?.name_gt7}</td>
+      {isMultiClass && (
+        <td className="py-3 px-4 text-center">
+          <select
+            value={result.race_category || ''}
+            onChange={(e) => updateResult(result.id_driver, 'race_category', e.target.value || null)}
+            className="px-2 py-1 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-brown-500 bg-white"
+          >
+            <option value="">Select Category</option>
+            <option value="GR1">GR1</option>
+            <option value="GR2">GR2</option>
+            <option value="GR3">GR3</option>
+            <option value="GR4">GR4</option>
+          </select>
+        </td>
+      )}
       <td className="py-3 px-4 text-center">
-        {/* Show points info instead of editable input */}
-        <div className="flex items-center justify-center">
-          <span className={`font-medium px-2 py-1 rounded text-sm ${
-            result.dns 
-              ? 'text-red-600 bg-red-50' 
-              : 'text-blue-700 bg-blue-50'
-          }`}>
-            {result.dns ? 'DNS (0 pts)' : 'Auto-calculated'}
-          </span>
+        {/* Points section with manual override option */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-center space-x-2">
+            <input
+              type="checkbox"
+              checked={result.manual_points || false}
+              onChange={(e) => updateResult(result.id_driver, 'manual_points', e.target.checked)}
+              disabled={result.dns}
+              className={`w-4 h-4 text-orange-600 bg-gray-100 border-gray-300 rounded focus:ring-orange-500 focus:ring-2 ${result.dns ? 'opacity-50 cursor-not-allowed' : ''}`}
+              title="Enable manual points override"
+            />
+            <span className="text-xs text-gray-600">Manual</span>
+          </div>
+          
+          {result.manual_points && !result.dns ? (
+            <input
+              type="number"
+              min="0"
+              max="50"
+              value={result.points || 0}
+              onChange={(e) => updateResult(result.id_driver, 'points', parseInt(e.target.value) || 0)}
+              className="w-16 px-2 py-1 border border-orange-300 rounded text-center focus:ring-2 focus:ring-orange-500 bg-orange-50"
+              placeholder="0"
+            />
+          ) : (
+            <div className="flex items-center justify-center">
+              <span className={`font-medium px-2 py-1 rounded text-sm ${
+                result.dns 
+                  ? 'text-red-600 bg-red-50' 
+                  : 'text-blue-700 bg-blue-50'
+              }`}>
+                {result.dns ? 'DNS (0 pts)' : 'Auto-calculated'}
+              </span>
+            </div>
+          )}
         </div>
       </td>
       <td className="py-3 px-4 text-center">
@@ -186,6 +230,25 @@ function SortableTableRow({ result, index, drivers, updateResult, allResults }: 
 }
 
 export default function RacesPage() {
+  // Helper function to parse datetime and treat it as EDT
+  const parseAsEDT = (datetimeString: string) => {
+    if (!datetimeString) return new Date();
+    
+    // Simple approach: just parse the datetime and assume it represents EDT time
+    // The real fix should be in the backend storage, but for now we'll handle display
+    
+    const date = new Date(datetimeString);
+    
+    // If the stored time is in UTC but should represent EDT, 
+    // we need to adjust by adding the timezone difference
+    // EDT is UTC-4, so if stored time is UTC, add 4 hours to get display time
+    if (datetimeString.endsWith('Z')) {
+      date.setHours(date.getHours() + 4);
+    }
+    
+    return date;
+  };
+
   // Lista de pistas de Gran Turismo 7
   const GT7_TRACKS = [
     "24 Heures du Mans Racing Circuit - Full Course",
@@ -444,7 +507,20 @@ export default function RacesPage() {
       pole_position_time: race.pole_position_time || '',
       pole_position_driver: race.pole_position_driver || undefined,
       points_system: race.points_system || 'custom',
-      custom_points: race.custom_points || [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0],
+      custom_points: (() => {
+        // Ensure custom_points is properly parsed as an array
+        if (Array.isArray(race.custom_points)) {
+          return race.custom_points;
+        } else if (typeof race.custom_points === 'string') {
+          try {
+            const parsed = JSON.parse(race.custom_points);
+            return Array.isArray(parsed) ? parsed : [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0];
+          } catch {
+            return [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0];
+          }
+        }
+        return [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0];
+      })(),
       fast_lap_point: race.fast_lap_point || false,
       pole_position_point: race.pole_position_point || false,
       race_format: race.race_format || 'laps',
@@ -481,12 +557,23 @@ export default function RacesPage() {
       const submitData = {
         ...formData,
         tournament_id: Number(formData.tournament_id),
+        // Keep the datetime as-is - treat the input as EDT
+        datetime: formData.datetime,
         round: formData.round ? Number(formData.round) : undefined,
         fast_lap_driver: formData.fast_lap_driver ? Number(formData.fast_lap_driver) : undefined,
         pole_position_driver: formData.pole_position_driver ? Number(formData.pole_position_driver) : undefined,
         laps: formData.race_format === 'laps' ? Number(formData.laps) : undefined,
         duration_minutes: formData.race_format === 'duration' ? Number(formData.duration_minutes) : undefined,
+        // Ensure custom_points is properly formatted as an array
+        custom_points: Array.isArray(formData.custom_points) ? formData.custom_points : [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0],
       };
+
+      // Debug logging to help identify issues
+      console.log('Form datetime value:', formData.datetime);
+      console.log('typeof formData.datetime:', typeof formData.datetime);
+      console.log('Submit data before sending:', submitData);
+      console.log('Datetime being sent:', submitData.datetime);
+      console.log('typeof submitData.datetime:', typeof submitData.datetime);
 
       if (isEditModalOpen && editingRace) {
         await updateRace(editingRace.id, submitData);
@@ -525,25 +612,61 @@ export default function RacesPage() {
     setIsEditingResults(isEdit);
     
     if (isEdit) {
-      // Load existing results
+      // Load existing results and combine with all registered drivers
       try {
-        const existingResults = await getRaceResults(race.id);
-        const processedResults = existingResults.map((result: any) => ({
-          id_driver: result.id_driver,
-          position: result.position,
-          grid_position: result.grid_position,
-          points: result.points,
-          finish_time: result.finish_time || '',
-          best_lap_time: result.best_lap_time || '',
-          pole_position_time: result.pole_position_time || '',
-          car: result.car || '',
-          dns: !result.started // Convert started boolean to dns
-        }));
+        const existingResultsResponse = await getRaceResults(race.id);
+        const existingResults = existingResultsResponse.data || [];
         
-        // Sort by position for editing
+        // Get all registered drivers for this tournament
+        const registeredDrivers = driverTournaments?.filter(dt => dt.id_tournament === race.tournament_id) || [];
+        
+        // Create a map of existing results by driver ID
+        const existingResultsMap = new Map();
+        existingResults.forEach((result: any) => {
+          existingResultsMap.set(result.id_driver, result);
+        });
+        
+        // Create results array with all registered drivers
+        const processedResults = registeredDrivers.map(dt => {
+          const existingResult = existingResultsMap.get(dt.id_driver);
+          
+          if (existingResult) {
+            // Driver has existing results
+            return {
+              id_driver: existingResult.id_driver,
+              position: existingResult.position,
+              grid_position: existingResult.grid_position,
+              points: existingResult.points,
+              finish_time: existingResult.finish_time || '',
+              best_lap_time: existingResult.best_lap_time || '',
+              pole_position_time: existingResult.pole_position_time || '',
+              car: existingResult.car || '',
+              dns: !existingResult.started, // Convert started boolean to dns
+              manual_points: false // Assume auto-calculated for existing results (can be changed in UI)
+            };
+          } else {
+            // Driver doesn't have results yet, create default entry
+            return {
+              id_driver: dt.id_driver,
+              position: 0,
+              grid_position: 0,
+              points: 0,
+              finish_time: '',
+              best_lap_time: '',
+              pole_position_time: '',
+              car: '',
+              dns: false,
+              manual_points: false
+            };
+          }
+        });
+        
+        // Sort by position for editing (drivers with results first, then new drivers)
         processedResults.sort((a: any, b: any) => {
           if (a.dns && !b.dns) return 1;
           if (!a.dns && b.dns) return -1;
+          if (a.position === 0 && b.position > 0) return 1;
+          if (b.position === 0 && a.position > 0) return -1;
           return a.position - b.position;
         });
         
@@ -566,7 +689,8 @@ export default function RacesPage() {
         finish_time: '',
         best_lap_time: '',
         pole_position_time: '',
-        car: ''
+        car: '',
+        manual_points: false // Start with auto-calculated points
       }));
       
       setRaceResults(initialResults);
@@ -623,7 +747,7 @@ export default function RacesPage() {
       });
 
       // Save race results via API
-      await saveRaceResults(selectedRaceForResults.id, resultsWithMedals);
+      await saveRaceResults(selectedRaceForResults.id, resultsWithMedals, isEditingResults);
       
       // Immediately update races with results to show the buttons correctly
       const racesWithResultsSet = new Set(racesWithResults);
@@ -657,12 +781,13 @@ export default function RacesPage() {
         if (result.id_driver === driverId) {
           const updatedResult = { ...result, [field]: value };
           
-          // If marking as DNS, clear finish times
+          // If marking as DNS, clear finish times and disable manual points
           if (field === 'dns' && value === true) {
             updatedResult.finish_time = '';
             updatedResult.best_lap_time = '';
             updatedResult.pole_position_time = '';
             updatedResult.points = 0;
+            updatedResult.manual_points = false; // Disable manual points when DNS
           }
           
           // If adding finish time, best lap, or pole position time, unmark DNS
@@ -714,7 +839,7 @@ export default function RacesPage() {
     
     if (statusFilter === 'all') return true;
     
-    const raceDate = new Date(race.datetime);
+    const raceDate = parseAsEDT(race.datetime);
     const now = new Date();
     
     switch (statusFilter) {
@@ -734,7 +859,23 @@ export default function RacesPage() {
   // Handle view results
   const handleViewResults = async (race: any) => {
     try {
-      const results = await getRaceResults(race.id);
+      const resultsResponse = await getRaceResults(race.id);
+      const results = resultsResponse.data || [];
+      
+      // Also get tournament info to ensure we have is_multi_class
+      let tournamentInfo = null;
+      if (race.tournament_id) {
+        try {
+          const apiBase = 'http://localhost:5000/api';
+          const tournamentResponse = await fetch(`${apiBase}/tournaments/${race.tournament_id}`);
+          if (tournamentResponse.ok) {
+            const tournamentData = await tournamentResponse.json();
+            tournamentInfo = tournamentData.data;
+          }
+        } catch (e) {
+          console.warn('Could not load tournament info:', e);
+        }
+      }
       
       // Process and sort results
       const processedResults = results.map((result: any) => ({
@@ -747,7 +888,10 @@ export default function RacesPage() {
       });
       
       setViewingRaceResults(processedResults);
-      setSelectedRaceForResults(race);
+      setSelectedRaceForResults({
+        ...race,
+        tournament: tournamentInfo // Add tournament info directly to race object
+      });
       setIsViewResultsModalOpen(true);
     } catch (error) {
       console.error('Error loading race results:', error);
@@ -758,7 +902,8 @@ export default function RacesPage() {
   // Check if race has results
   const raceHasResults = async (raceId: number): Promise<boolean> => {
     try {
-      const results = await getRaceResults(raceId);
+      const resultsResponse = await getRaceResults(raceId);
+      const results = resultsResponse.data || [];
       return results.length > 0;
     } catch (error) {
       return false;
@@ -775,7 +920,8 @@ export default function RacesPage() {
       for (const race of races) {
         try {
           const results = await getRaceResults(race.id);
-          if (results.length > 0) {
+          // Fix: check results.data instead of results directly
+          if (results.data && results.data.length > 0) {
             racesWithResultsSet.add(race.id);
           }
         } catch (error) {
@@ -880,7 +1026,17 @@ export default function RacesPage() {
             </div>
           ) : filteredRaces.length > 0 ? (
             filteredRaces.map((race) => {
-              const raceDate = new Date(race.datetime);
+              const raceDate = parseAsEDT(race.datetime);
+              
+              // Debug: log the datetime values
+              console.log('Race datetime from backend:', race.datetime);
+              console.log('Parsed raceDate:', raceDate);
+              console.log('RaceDate toLocaleTimeString:', raceDate.toLocaleTimeString('en-US', {
+                hour: '2-digit', 
+                minute: '2-digit'
+              }));
+              console.log('Race points_system:', race.points_system); // Debug points system
+              
               const now = new Date();
               
               let status = race.status || 'scheduled';
@@ -922,6 +1078,14 @@ export default function RacesPage() {
                               Round {race.round}
                             </span>
                           )}
+                          {(race.points_system === 'sprint' || (race.points_system && race.points_system.toLowerCase().includes('sprint'))) && (
+                            <span className="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full bg-orange-100 text-orange-800">
+                              <svg className="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-8.293l-3-3a1 1 0 00-1.414 1.414L10.586 9.5H7a1 1 0 100 2h3.586l-1.293 1.293a1 1 0 101.414 1.414l3-3a1 1 0 000-1.414z" clipRule="evenodd" />
+                              </svg>
+                              SPRINT
+                            </span>
+                          )}
                         </div>
                         
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
@@ -931,7 +1095,18 @@ export default function RacesPage() {
                           </div>
                           <div>
                             <span className="text-gray-600">Time:</span>
-                            <p className="font-medium text-dark-500">{raceDate.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
+                            <div className="font-medium text-dark-500">
+                              <p>{raceDate.toLocaleTimeString('en-US', {
+                                hour: '2-digit', 
+                                minute: '2-digit'
+                              })} EDT</p>
+                              <p className="text-xs text-gray-500">
+                                {new Date(raceDate.getTime() - 3 * 60 * 60 * 1000).toLocaleTimeString('en-US', {
+                                  hour: '2-digit', 
+                                  minute: '2-digit'
+                                })} PDT
+                              </p>
+                            </div>
                           </div>
                           <div>
                             <span className="text-gray-600">Track:</span>
@@ -950,6 +1125,18 @@ export default function RacesPage() {
                               }
                             </p>
                           </div>
+                          {race.settings && (
+                            <div>
+                              <span className="text-gray-600">Settings:</span>
+                              <p className="font-medium text-dark-500 text-xs">{race.settings}</p>
+                            </div>
+                          )}
+                          {race.rules && (
+                            <div>
+                              <span className="text-gray-600">Rules:</span>
+                              <p className="font-medium text-dark-500 text-xs">{race.rules}</p>
+                            </div>
+                          )}
                         </div>
 
                         {/* Results info for finished races */}
@@ -1053,7 +1240,7 @@ export default function RacesPage() {
                 <p className="text-sm font-medium text-gray-600">Upcoming</p>
                 <p className="text-2xl font-bold text-dark-500">
                   {races?.filter(r => {
-                    const raceDate = new Date(r.datetime);
+                    const raceDate = parseAsEDT(r.datetime);
                     const now = new Date();
                     return raceDate > now && Math.abs(now.getTime() - raceDate.getTime()) < 7 * 24 * 60 * 60 * 1000;
                   }).length || 0}
@@ -1316,7 +1503,7 @@ export default function RacesPage() {
                               : 'border-gray-200 hover:border-gray-300'
                           }`}
                         >
-                          <div className="font-medium text-dark-500 mb-2">Custom</div>
+                          <div className="font-medium text-dark-500 mb-2">🔧 Custom</div>
                           <div className="text-sm text-gray-600">Define your own points</div>
                         </label>
                       </div>
@@ -1508,21 +1695,6 @@ export default function RacesPage() {
                   />
                 </div>
 
-                {/* Settings */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Settings
-                  </label>
-                  <textarea
-                    value={formData.settings || ''}
-                    onChange={(e) => setFormData(prev => ({ ...prev, settings: e.target.value }))
-                    }
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brown-500 focus:border-transparent"
-                    rows={3}
-                    placeholder="Enter race configuration, weather, etc..."
-                  />
-                </div>
-
                 {/* Submit Buttons */}
                 <div className="flex justify-end space-x-4 pt-6">
                   <button
@@ -1548,7 +1720,12 @@ export default function RacesPage() {
       )}
 
       {/* Race Results Modal */}
-      {isResultsModalOpen && selectedRaceForResults && (
+      {isResultsModalOpen && selectedRaceForResults && (() => {
+        // Check if the current tournament is multi-class
+        const currentTournament = tournaments?.find(t => t.id === selectedRaceForResults.tournament_id);
+        const isMultiClass = currentTournament?.is_multi_class || false;
+
+        return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl shadow-xl max-w-6xl w-full max-h-[90vh] overflow-hidden">
             <div className="flex justify-between items-center p-6 border-b border-gray-200">
@@ -1557,6 +1734,7 @@ export default function RacesPage() {
                 <div>
                   <h3 className="text-xl font-bold text-dark-500">
                     {isEditingResults ? 'Edit Race Results' : 'Add Race Results'}
+                    {isMultiClass && <span className="ml-2 text-sm bg-blue-100 text-blue-800 px-2 py-1 rounded">Multi-Class</span>}
                   </h3>
                   <p className="text-gray-600">{selectedRaceForResults.tournament_name} • {selectedRaceForResults.track} • Round {selectedRaceForResults.round}</p>
                 </div>
@@ -1582,7 +1760,7 @@ export default function RacesPage() {
                     <h4 className="text-sm font-medium text-blue-800">How it works</h4>
                     <p className="text-sm text-blue-700 mt-1">
                       🖱️ <strong>Drag and drop</strong> rows to set final race positions. 
-                      🏆 Points are calculated automatically based on the race's points system configuration.
+                      🏆 Points are calculated automatically based on the race's points system configuration. Use the "Manual" checkbox to override for specific drivers.
                       🚀 Bonus points for fastest lap and pole position are added automatically if enabled.
                     </p>
                   </div>
@@ -1602,7 +1780,8 @@ export default function RacesPage() {
                       <th className="text-center py-3 px-4 font-medium text-gray-600">Grid Position</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Driver</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">GT7 Name</th>
-                      <th className="text-center py-3 px-4 font-medium text-gray-600">Points (Auto)</th>
+                      {isMultiClass && <th className="text-center py-3 px-4 font-medium text-gray-600">Category</th>}
+                      <th className="text-center py-3 px-4 font-medium text-gray-600">Points (Auto/Manual)</th>
                       <th className="text-center py-3 px-4 font-medium text-gray-600">DNS</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Car</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Pole Position Time</th>
@@ -1622,6 +1801,7 @@ export default function RacesPage() {
                           drivers={drivers ?? undefined}
                           updateResult={updateResult}
                           allResults={raceResults}
+                          isMultiClass={isMultiClass}
                         />
                       ))}
                     </SortableContext>
@@ -1658,17 +1838,42 @@ export default function RacesPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* View Results Modal */}
-      {isViewResultsModalOpen && selectedRaceForResults && (
+      {isViewResultsModalOpen && selectedRaceForResults && (() => {
+        // Check if the current tournament is multi-class
+        // First try to get it from the directly loaded tournament info
+        let currentTournament = selectedRaceForResults.tournament;
+        // Fallback to searching in the tournaments array
+        if (!currentTournament) {
+          currentTournament = tournaments?.find(t => t.id === selectedRaceForResults.tournament_id);
+        }
+        const isMultiClass = currentTournament?.is_multi_class || false;
+
+        // Don't render if tournaments haven't loaded yet AND we don't have direct tournament info
+        if (!currentTournament && (!tournaments || tournaments.length === 0)) {
+          return (
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+              <div className="bg-white rounded-xl shadow-xl p-6">
+                <div className="text-center">Loading tournament data...</div>
+              </div>
+            </div>
+          );
+        }
+
+        return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl shadow-xl max-w-7xl w-full max-h-[95vh] overflow-hidden">
             <div className="flex justify-between items-center p-6 border-b border-gray-200">
               <div className="flex items-center space-x-4">
                 <HairpinLogo width={40} height={40} />
                 <div>
-                  <h3 className="text-xl font-bold text-dark-500">Race Results</h3>
+                  <h3 className="text-xl font-bold text-dark-500">
+                    Race Results
+                    {isMultiClass && <span className="ml-2 text-sm bg-blue-100 text-blue-800 px-2 py-1 rounded">Multi-Class</span>}
+                  </h3>
                   <p className="text-gray-600">{selectedRaceForResults.tournament_name} • {selectedRaceForResults.track} • Round {selectedRaceForResults.round}</p>
                 </div>
               </div>
@@ -1689,6 +1894,7 @@ export default function RacesPage() {
                     <tr className="border-b border-gray-200">
                       <th className="text-center py-2 px-4 font-medium text-gray-600">Position</th>
                       <th className="text-left py-2 px-4 font-medium text-gray-600">Driver</th>
+                      {isMultiClass && <th className="text-center py-2 px-4 font-medium text-gray-600">Category</th>}
                       <th className="text-center py-2 px-4 font-medium text-gray-600">+/-</th>
                       <th className="text-center py-2 px-4 font-medium text-gray-600">Points</th>
                       {/* Only show Car column if at least one driver has a car */}
@@ -1729,18 +1935,39 @@ export default function RacesPage() {
                           >
                             <td className="py-2 px-4 text-center">
                               <div className="flex items-center justify-center space-x-2">
-                                {result.position === 1 ? (
-                                  <span className="text-2xl">🥇</span>
-                                ) : result.position === 2 ? (
-                                  <span className="text-2xl">🥈</span>
-                                ) : result.position === 3 ? (
-                                  <span className="text-2xl">🥉</span>
-                                ) : (
-                                  <span className="font-medium text-dark-500">{result.position}</span>
-                                )}
+                                {(() => {
+                                  // For multiclass, use the medal field from backend
+                                  if (isMultiClass && result.medal) {
+                                    if (result.medal === 'gold') return <span className="text-2xl">🥇</span>;
+                                    if (result.medal === 'silver') return <span className="text-2xl">🥈</span>;
+                                    if (result.medal === 'bronze') return <span className="text-2xl">🥉</span>;
+                                  }
+                                  // For single class or no medal, use overall position
+                                  else if (!isMultiClass && result.position === 1) return <span className="text-2xl">�</span>;
+                                  else if (!isMultiClass && result.position === 2) return <span className="text-2xl">🥈</span>;
+                                  else if (!isMultiClass && result.position === 3) return <span className="text-2xl">🥉</span>;
+                                  
+                                  // Default: show position number
+                                  return <span className="font-medium text-dark-500">{result.position}</span>;
+                                })()}
                               </div>
                             </td>
-                            <td className="py-2 px-4 font-medium text-dark-500">{driver?.name_discord}</td>
+                            <td className="py-2 px-4 font-medium text-dark-500">{driver?.discord_display_name || driver?.discord_username || driver?.name_gt7}</td>
+                            {isMultiClass && (
+                              <td className="py-2 px-4 text-center">
+                                {result.race_category && (
+                                  <span className={`px-2 py-1 rounded text-xs font-medium ${
+                                    result.race_category === 'GR1' ? 'bg-red-100 text-red-800' :
+                                    result.race_category === 'GR2' ? 'bg-orange-100 text-orange-800' :
+                                    result.race_category === 'GR3' ? 'bg-blue-100 text-blue-800' :
+                                    result.race_category === 'GR4' ? 'bg-green-100 text-green-800' :
+                                    'bg-gray-100 text-gray-800'
+                                  }`}>
+                                    {result.race_category}
+                                  </span>
+                                )}
+                              </td>
+                            )}
                             <td className="py-2 px-4 text-center">
                               {result.grid_position > 0 && result.position > 0 ? (
                                 (() => {
@@ -1796,7 +2023,8 @@ export default function RacesPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
     </ProtectedRoute>
   );

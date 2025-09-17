@@ -13,7 +13,6 @@ const getApiBase = () => {
 // Type definitions
 export interface Driver {
   id: number;
-  name_discord: string;
   name_psn: string;
   name_gt7: string;
   created_at: string;
@@ -42,6 +41,8 @@ export interface Tournament {
   }[];
   // Drop one rule - excludes lowest score for each driver
   drop_one_rule?: boolean;
+  // Multi-class tournament - drivers compete in different categories
+  is_multi_class?: boolean;
   // GT7 Lobby Settings
   lobby_settings?: {
     // Vehicle Settings
@@ -406,6 +407,9 @@ export interface RaceResult {
   best_lap_time?: string;
   car?: string; // Car used in the race
   dns?: boolean; // Did Not Start
+  race_category?: 'GR1' | 'GR2' | 'GR3' | 'GR4' | null; // Multi-class category
+  category_position?: number; // Position within the category for multiclass races
+  medal?: 'gold' | 'silver' | 'bronze' | null; // Medal based on category position
   medals?: {
     gold: number;
     silver: number;
@@ -413,10 +417,13 @@ export interface RaceResult {
   };
 }
 
-export const saveRaceResults = async (raceId: number, results: RaceResult[]) => {
+export const saveRaceResults = async (raceId: number, results: RaceResult[], isEdit = false) => {
   const apiBase = getApiBase();
-  const response = await fetch(`${apiBase}/race-results`, {
-    method: 'POST',
+  const url = isEdit ? `${apiBase}/race-results/${raceId}` : `${apiBase}/race-results`;
+  const method = isEdit ? 'PUT' : 'POST';
+  
+  const response = await fetch(url, {
+    method,
     headers: {
       'Content-Type': 'application/json',
     },

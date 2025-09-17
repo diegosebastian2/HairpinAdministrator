@@ -9,7 +9,6 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 
 interface Driver {
   id: number;
-  name_discord: string;
   name_psn: string;
   name_gt7: string;
   created_at: string;
@@ -21,7 +20,6 @@ interface Driver {
 }
 
 interface DriverFormData {
-  name_discord: string;
   name_psn: string;
   name_gt7: string;
   active: boolean;
@@ -34,10 +32,14 @@ interface DriverFormData {
 export default function DriversPage() {
   const { data: drivers, loading, error, refetch } = useApi<Driver[]>('/drivers');
   const { userRole, isAdmin, canEdit, logout } = useAuth();
+
+  // Helper function to get driver display name
+  const getDriverDisplayName = (driver: Driver) => {
+    return driver.discord_display_name || driver.discord_username || driver.name_gt7;
+  };
   const [showModal, setShowModal] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [formData, setFormData] = useState<DriverFormData>({
-    name_discord: '',
     name_psn: '',
     name_gt7: '',
     active: true,
@@ -52,7 +54,6 @@ export default function DriversPage() {
 
   const resetForm = () => {
     setFormData({
-      name_discord: '',
       name_psn: '',
       name_gt7: '',
       active: true,
@@ -70,7 +71,6 @@ export default function DriversPage() {
 
   const openEditModal = (driver: Driver) => {
     setFormData({
-      name_discord: driver.name_discord,
       name_psn: driver.name_psn,
       name_gt7: driver.name_gt7,
       active: driver.active,
@@ -104,8 +104,6 @@ export default function DriversPage() {
       // Prepare form data with legacy field auto-filled
       const submitData = {
         ...formData,
-        // Si name_discord está vacío, usar discord_username como fallback
-        name_discord: formData.name_discord || formData.discord_username
       };
       
       const response = await fetch(url, {
@@ -145,7 +143,7 @@ export default function DriversPage() {
       return;
     }
 
-    if (!confirm(`Are you sure you want to deactivate ${driver.name_discord}?`)) {
+    if (!confirm(`Are you sure you want to deactivate ${getDriverDisplayName(driver)}?`)) {
       return;
     }
 
@@ -157,7 +155,7 @@ export default function DriversPage() {
       const result = await response.json();
 
       if (result.success) {
-        setMessage({ type: 'success', text: `${driver.name_discord} has been deactivated successfully` });
+        setMessage({ type: 'success', text: `${getDriverDisplayName(driver)} has been deactivated successfully` });
         refetch();
         // Clear message after 3 seconds
         setTimeout(() => setMessage(null), 3000);
@@ -175,7 +173,7 @@ export default function DriversPage() {
       return;
     }
 
-    if (!confirm(`Are you sure you want to reactivate ${driver.name_discord}?`)) {
+    if (!confirm(`Are you sure you want to reactivate ${getDriverDisplayName(driver)}?`)) {
       return;
     }
 
@@ -186,17 +184,19 @@ export default function DriversPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          name_discord: driver.name_discord,
           name_psn: driver.name_psn,
           name_gt7: driver.name_gt7,
-          active: true
+          active: true,
+          discord_user_id: driver.discord_user_id || '',
+          discord_username: driver.discord_username || '',
+          discord_display_name: driver.discord_display_name || ''
         }),
       });
 
       const result = await response.json();
 
       if (result.success) {
-        setMessage({ type: 'success', text: `${driver.name_discord} has been reactivated successfully` });
+        setMessage({ type: 'success', text: `${getDriverDisplayName(driver)} has been reactivated successfully` });
         refetch();
         // Clear message after 3 seconds
         setTimeout(() => setMessage(null), 3000);
@@ -211,7 +211,7 @@ export default function DriversPage() {
   // Filter drivers based on search and status
   const filteredDrivers = drivers?.filter(driver => {
     const matchesSearch = searchTerm === '' || 
-      driver.name_discord.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      getDriverDisplayName(driver).toLowerCase().includes(searchTerm.toLowerCase()) ||
       driver.discord_username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       driver.discord_display_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       driver.name_psn.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -404,7 +404,7 @@ export default function DriversPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="space-y-1">
                           <div className="text-sm font-medium text-dark-500">
-                            {driver.discord_display_name || driver.discord_username || driver.name_discord}
+                            {getDriverDisplayName(driver)}
                           </div>
                           {driver.discord_username && driver.discord_display_name !== driver.discord_username && (
                             <div className="text-xs text-gray-500">@{driver.discord_username}</div>
