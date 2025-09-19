@@ -114,6 +114,17 @@ function SortableTableRow({ result, index, drivers, updateResult, allResults, is
       {...attributes}
       className={`border-b border-gray-100 hover:bg-gray-50 ${isDragging ? 'bg-blue-50' : ''} ${result.dns ? 'opacity-60 bg-gray-50' : ''}`}
     >
+      <td className="py-3 px-2 text-center w-16">
+        <div className="flex items-center justify-center">
+          {result.dns ? (
+            <span className="text-red-500 font-medium text-sm">DNS</span>
+          ) : (
+            <span className="bg-blue-100 text-blue-800 font-bold text-sm px-2 py-1 rounded-full min-w-[24px]">
+              {finalPosition || '-'}
+            </span>
+          )}
+        </div>
+      </td>
       <td className="py-3 px-4 text-center">
         <div className="flex items-center justify-center space-x-2">
           <button
@@ -1777,6 +1788,7 @@ export default function RacesPage() {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-gray-200">
+                      <th className="text-center py-3 px-2 font-medium text-gray-600 w-16">#</th>
                       <th className="text-center py-3 px-4 font-medium text-gray-600">Grid Position</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">Driver</th>
                       <th className="text-left py-3 px-4 font-medium text-gray-600">GT7 Name</th>
@@ -1943,7 +1955,7 @@ export default function RacesPage() {
                                     if (result.medal === 'bronze') return <span className="text-2xl">🥉</span>;
                                   }
                                   // For single class or no medal, use overall position
-                                  else if (!isMultiClass && result.position === 1) return <span className="text-2xl">�</span>;
+                                  else if (!isMultiClass && result.position === 1) return <span className="text-2xl">🥇</span>;
                                   else if (!isMultiClass && result.position === 2) return <span className="text-2xl">🥈</span>;
                                   else if (!isMultiClass && result.position === 3) return <span className="text-2xl">🥉</span>;
                                   

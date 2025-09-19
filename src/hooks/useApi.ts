@@ -209,16 +209,31 @@ export const createTournament = async (tournamentData: {
   }[];
 }) => {
   const apiBase = getApiBase();
+  
+  // Map frontend field names to backend field names
+  const backendData = {
+    tournament_name: tournamentData.name,
+    start_date: tournamentData.date_start,
+    end_date: tournamentData.date_finish,
+    rules: tournamentData.rules || '',
+    status: 'active',
+    drop_one_rule: false,
+    is_multi_class: false
+  };
+  
+  console.log('Sending tournament data:', backendData);
+  
   const response = await fetch(`${apiBase}/tournaments`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(tournamentData),
+    body: JSON.stringify(backendData),
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
   }
 
   return response.json();
@@ -238,16 +253,30 @@ export const updateTournament = async (id: number, tournamentData: {
   }[];
 }) => {
   const apiBase = getApiBase();
+  
+  // Map frontend field names to backend field names (same as createTournament)
+  const backendData = {
+    name: tournamentData.name,
+    date_start: tournamentData.date_start,
+    date_finish: tournamentData.date_finish,
+    rules: tournamentData.rules,
+    status: tournamentData.status || 'active',
+    points_systems: tournamentData.points_systems
+  };
+  
+  console.log('Updating tournament with data:', backendData);
+  
   const response = await fetch(`${apiBase}/tournaments/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(tournamentData),
+    body: JSON.stringify(backendData),
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
   }
 
   return response.json();
@@ -362,12 +391,15 @@ export const createDriverTournament = async (driverTournamentData: {
   id_driver: number;
 }) => {
   const apiBase = getApiBase();
-  const response = await fetch(`${apiBase}/driver-tournaments`, {
+  const response = await fetch(`${apiBase}/inscriptions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(driverTournamentData),
+    body: JSON.stringify({
+      tournament_id: driverTournamentData.id_tournament,
+      pilot_id: driverTournamentData.id_driver
+    }),
   });
 
   const result = await response.json();
@@ -382,7 +414,7 @@ export const createDriverTournament = async (driverTournamentData: {
 
 export const deleteDriverTournament = async (id: number) => {
   const apiBase = getApiBase();
-  const response = await fetch(`${apiBase}/driver-tournaments/${id}`, {
+  const response = await fetch(`${apiBase}/inscriptions/${id}`, {
     method: 'DELETE',
   });
 
